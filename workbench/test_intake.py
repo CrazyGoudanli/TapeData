@@ -307,6 +307,53 @@ class LibraryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             server.move_assets({"memory/代码.md": "projects/课程/代码.md"}, self.lib / "memory/代码.md", self.lib / "projects/课程/代码.md", "移动")
 
+    def test_project_skill(self):
+        self.project()
+        head, child, skill = "projects/课程/说明.md", "projects/课程/规范.md", "projects/课程/skills/make-slides/SKILL.md"
+        server.set_mounts(head, ["codex"], True)
+        config, link = self.read(self.config), Path(server.library_engine.agent_map()["cursor"]["skill_dir"]) / "make-slides"
+        before = {p: self.read(p) for p in ("memory/代码.md", child)}
+        # 记忆改成技能：正文保留，引用跟着改，不进工具的技能目录
+        change = server.move_assets({child: skill}, self.lib / child, self.lib / skill, "改", lambda t: server.as_skill(t, "make-slides"))
+        text = self.read(skill)
+        self.assertEqual(server.parse_skill_frontmatter(text, ""), ("make-slides", "做课件时"))
+        self.assertIn("# 规范\n\n> 做课件时", text)
+        self.assertIn("(../../../../memory/写作.md)", text)
+        self.assertIn(f"`{skill}`", self.read("memory/代码.md"))
+        docs, skills = server.collect_personal_files()
+        self.assertEqual(server.reference_index(docs + skills)[1], [])
+        self.assertEqual([d["category"] for d in docs if d["rel_path"] == skill], ["skill"])
+        self.assertNotIn(skill, [s["rel_path"] for s in skills])
+        self.assertEqual(self.read(self.config), config)
+        with self.assertRaises(ValueError):
+            server.set_mounts(skill, ["codex"], True)
+        server.undo_move(change)
+        self.assertEqual({p: self.read(p) for p in before}, before)
+        self.assertFalse((self.lib / "projects/课程/skills").exists())
+        # 通用技能移进项目会断开，移出来由用着这个项目的工具接手，都能撤销
+        server.apply_batch(server.creation_plan({"kind": "skill", "name": "make-slides", "description": "d", "content": "c"})[1])
+        plain = "skills/make-slides/SKILL.md"
+        server.set_mounts(plain, ["cursor"], True)
+        self.assertTrue(link.is_symlink())
+        change = server.move_assets({plain: skill}, self.lib / "skills/make-slides", self.lib / "projects/课程/skills/make-slides", "移动")
+        self.assertFalse(link.is_symlink())
+        server.undo_move(change)
+        self.assertEqual(server.mounted_agents(plain), ["cursor"])
+        server.set_mounts(plain, ["cursor"], False)
+        server.move_assets({plain: skill}, self.lib / "skills/make-slides", self.lib / "projects/课程/skills/make-slides", "移动")
+        # 改名和删除带上技能
+        moves = {p: p.replace("/课程/", "/课件/") for p in server.folder_files(self.lib / "projects/课程")}
+        self.assertIn(skill, moves)
+        server.undo_move(server.move_assets(moves, self.lib / "projects/课程", self.lib / "projects/课件", "改名"))
+        item = server.trash_asset(head)
+        self.assertIn(skill, item["rels"])
+        server.restore_trash(item)
+        change = server.move_assets({skill: plain}, self.lib / "projects/课程/skills/make-slides", self.lib / "skills/make-slides", "移动")
+        self.assertEqual(server.mounted_agents(plain), ["codex"])
+        server.undo_move(change)
+        self.assertEqual(server.mounted_agents(plain), [])
+        self.assertEqual(server.mounted_agents(head), ["codex"])
+
     def test_repo_skills(self):
         repo = Path(self.tmp.name).resolve() / "repo"
         git = lambda *a: subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True, capture_output=True)

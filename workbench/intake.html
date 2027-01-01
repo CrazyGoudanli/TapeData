@@ -169,7 +169,7 @@
     config.style.display=fromLink?'none':'';
     $('#reset').hidden=!files.length&&!repo;
     $('#reset').textContent=repo?'换一个':'清空';
-    $('#place').hidden=!reviewed||!!repo||!target.options.length;
+    $('#place').hidden=!(reviewed||repo)||target.options.length<2;
     $('#run').hidden=!!undoToken||fromLink||!files.length;
     $('#run').textContent=reviewed?'重新分析':'开始分析';
     $('#run').disabled=!files.length||!agent.value;
@@ -246,9 +246,9 @@
       const res=await fetch('/api/intake/repo',{method:'POST',signal:job.signal,headers:{'Content-Type':'application/json','X-TapeData':'intake'},body:JSON.stringify({url})});
       const data=await res.json();
       if(!res.ok)throw Error(data.error);
-      repo=data;
+      repo=data;places('通用技能');
       const fresh=data.skills.filter(s=>!s.problem).length;
-      status(data.url.replace('https://','')+' 里有 '+data.skills.length+' 个技能'+(fresh<data.skills.length?'，'+fresh+' 个可以收进来':'')+'。\n技能会指挥 AI 做事，来源不熟的请先看一眼原文。收进来后默认不给任何工具用。');
+      status(data.url.replace('https://','')+' 里有 '+data.skills.length+' 个技能'+(fresh<data.skills.length?'，'+fresh+' 个可以收进来':'')+'。\n技能会指挥 AI 做事，来源不熟的请先看一眼原文。放进通用技能时，默认不给任何工具用。');
       const only=data.skills.length===1;
       $('#drafts').innerHTML=(fresh>1?'<button id="all" type="button">全选</button>':'')+data.skills.map(s=>`<article class="skill"><label><input type="checkbox" value="${escape(s.id)}" ${s.problem?'data-problem disabled':only?'checked':''}> ${escape(s.id)}</label>
         <p>${escape(s.note)}</p>${s.problem?`<p class="warn">${escape(s.problem)}</p>`:''}
@@ -315,6 +315,9 @@
       reader.readAsDataURL(file);
     });
   }
+  function places(general){
+    target.replaceChildren(new Option(general,''),...(main?.folders||[]).map(name=>new Option(name,name)));
+  }
   async function run(){
     if(busy||$('#run').disabled||!files.length||!agent.value)return;
     const drafts=$('#drafts');
@@ -326,8 +329,7 @@
       showSources(sources,skipped+omitted,'已分析');
       drafts.replaceChildren();
       status((items.length?'请选择需要保留的记忆，可直接修改。':'没有找到适合长期保留的内容。')+' '+note);
-      target.replaceChildren();
-      if(main?.folders?.length)for(const name of ['',...main.folders])target.add(new Option(name||'通用记忆',name));
+      places('通用记忆');
       for(const item of items){
         const card=document.createElement('article');
         card.innerHTML=`<label><input type="checkbox" checked> 保存这一条</label>
@@ -350,9 +352,9 @@
       }
       if(repo){
         const ids=Array.from(root.querySelectorAll('article.skill input:checked'),i=>i.value);
-        const data=await request('repo-save',{token:repo.token,ids});
+        const into=target.value, data=await request('repo-save',{token:repo.token,ids,folder:target.value});
         clear();$('#url').value='';dialog.close();
-        await main.onArchived(data,'已收进 '+ids.length+' 个技能，点亮圆点后工具才会用');
+        await main.onArchived(data,'已收进 '+ids.length+' 个技能，'+(into?'跟着「'+into+'」一起用':'点亮圆点后工具才会用'));
         return;
       }
       const items=Array.from(root.querySelectorAll('article')).filter(c=>c.querySelector('input').checked)

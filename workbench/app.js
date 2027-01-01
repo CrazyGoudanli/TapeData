@@ -7,6 +7,7 @@ const store = {get: k => { try { return JSON.parse(localStorage.getItem(k)); } c
 
 const KINDS = {memory: '记忆', skill: '技能', mcp: 'MCP'};
 const FOLDERS = {memory: 'memory', skill: 'skills', mcp: 'mcp'};
+const SLUG_HINT = 'weekly-report', SLUG = 'pattern="[a-z0-9]+(-[a-z0-9]+)*" title="小写英文或数字，单词间用短横线"';
 const HEAD = '说明.md';   // stands for the whole project folder: its switches are the folder's switches
 const GLYPHS = {
   claude: '<path d="M12 3.5v17M3.5 12h17M6 6l12 12M18 6 6 18"/>',
@@ -56,7 +57,8 @@ const headOf = f => byRel[`projects/${f.folder}/${HEAD}`];
 const inFolder = name => files.filter(f => f.folder === name && !f.head);
 const readyFolders = () => data.projects.filter(p => p.ready).map(p => p.name);
 const openFolder = (name, on = true) => store.set('td-folders', [...(store.get('td-folders') || []).filter(x => x !== name), ...(on ? [name] : [])]);
-const kindLabel = f => f.folder ? '项目记忆' : KINDS[f.category] + (f.always ? ' · 每次都带' : '');
+const kindLabel = f => f.head ? '项目' : KINDS[f.category] + (f.always ? ' · 每次都带' : '');
+const kindTag = f => `<small class="kind ${f.category}">${KINDS[f.category]}</small>`;
 const href = f => '#/f/' + encodeURI(f.rel_path);
 const toolButton = (f, a) => {
   const lit = Boolean(use(f, a.id)?.mounted), tip = (lit ? '不再给 ' : '给 ') + a.name + ' 用';
@@ -176,17 +178,17 @@ function renderRack() {
   const box = $('#list'), q = query.trim().toLowerCase(), key = document.activeElement?.dataset?.key;
   const open = route[0] === 'f' ? route.slice(1).join('/') : '', drafts = data.inbox.length;
   const hit = f => !q || [f.title, f.name, f.note, f.preview, f.rel_path].join(' ').toLowerCase().includes(q);
-  const groups = [['每次都带', f => f.always], ['用到再读', f => f.category === 'memory' && !f.always && !f.folder], ['技能', f => f.category === 'skill']]
+  const groups = [['每次都带', f => f.always], ['用到再读', f => f.category === 'memory' && !f.always && !f.folder], ['技能', f => f.category === 'skill' && !f.folder]]
     .map(([name, pick]) => [name, files.filter(f => pick(f) && hit(f))]).filter(g => g[1].length);
   const unfolded = store.get('td-folders') || [];
   // While searching, a folder shows up for its own name or for anything inside it.
   const folders = data.projects.map(({name}) => { const head = byRel[`projects/${name}/${HEAD}`], all = inFolder(name), kids = all.filter(hit); return {name, head, all, kids, show: q ? kids.length > 0 : unfolded.includes(name), ok: !q || kids.length || name.toLowerCase().includes(q) || (head && hit(head))}; }).filter(p => p.ok);
-  const row = (f, cls = '') => `<div class="item ${cls}" ${f.rel_path === open ? 'aria-current="true"' : ''}><a href="${esc(href(f))}" data-key="o-${esc(f.rel_path)}" title="${esc(f.note || f.title)}">${esc(f.title)}</a>${f.folder && !f.head ? '' : agents.map(a => jack(f, a)).join('')}</div>`;
+  const row = (f, cls = '') => `<div class="item ${cls}" ${f.rel_path === open ? 'aria-current="true"' : ''}><a href="${esc(href(f))}" data-key="o-${esc(f.rel_path)}" title="${esc(f.note || f.title)}">${esc(f.title)}</a>${f.folder && !f.head ? kindTag(f) : agents.map(a => jack(f, a)).join('')}</div>`;
   const section = ([name, list]) => `<h2>${name}</h2>${list.map(f => row(f)).join('')}`;
-  const shelf = q && !folders.length ? '' : `<h2 class="with">项目记忆<button class="plain" id="addFolder" aria-label="新建项目文件夹">新建文件夹</button></h2>
+  const shelf = q && !folders.length ? '' : `<h2 class="with">项目<button class="plain" id="addFolder" aria-label="新建项目文件夹">新建文件夹</button></h2>
     ${folders.map(p => `<div class="fold"><button class="caret" data-fold="${esc(p.name)}" data-key="fold-${esc(p.name)}" aria-expanded="${p.show}" aria-label="${p.show ? '收起' : '展开'} ${esc(p.name)}"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>${p.head ? row(p.head, 'folder') : `<div class="item folder"><a href="#/new" data-mend="${esc(p.name)}" title="还没有说明，AI 不知道什么时候用">${esc(p.name)}</a></div>`}</div>
       ${p.show ? p.kids.map(f => row(f, 'kid')).join('') + (q || p.all.length ? '' : `<p class="none kid">还是空的</p>`) : ''}`).join('')}
-    ${!q && !folders.length ? '<p class="none">做同一类项目时才用的记忆，放在一个文件夹里</p>' : ''}`;
+    ${!q && !folders.length ? '<p class="none">做同一类项目时才用的记忆和技能，放在一个文件夹里</p>' : ''}`;
   const ignored = store.get('td-ignored') || [];
   const found = data.library.discovered.skills.filter(d => !ignored.includes(d.kind + ':' + d.id) && (!q || d.name.toLowerCase().includes(q)));
   box.style.setProperty('--n', agents.length);
@@ -304,14 +306,16 @@ async function renderDoc(view, rel) {
   if (location.hash !== hash || editing) return;
   const {heading, lead, body} = splitDoc(file.content, f);
   const to = outs(rel), from = ins(rel), lost = data.missing.filter(m => m.from === rel);
-  const moveTo = f.category !== 'memory' || f.head ? [] : [...(f.folder ? [['/', '通用记忆']] : []), ...readyFolders().filter(n => n !== f.folder).map(n => ['/' + n, n])];
+  const general = '通用' + KINDS[f.category];
+  const moveTo = f.category === 'mcp' || f.head ? [] : [...(f.folder ? [['/', general]] : []), ...readyFolders().filter(n => n !== f.folder).map(n => ['/' + n, n])];
   const relRow = x => `<a class="rel" href="${esc(href(x))}">${esc(x.title)}</a>`;
 
   view.innerHTML = `<div class="doc ${f.tone}">
     <article class="sheet">
+      ${f.folder && !f.head ? `<p class="where">${kindTag(f)}${esc(f.folder)}</p>` : ''}
       <div class="sheet-head"><h1>${esc(f.title)}</h1><button class="primary" id="edit">编辑</button></div>
       <p class="lead">${inliner(rel)(lead)}</p>
-      ${f.head ? `<div class="inside"><h2>里面的内容<button class="plain strong" id="addInside">新建一份</button></h2>${inFolder(f.folder).map(x => `<a class="row" href="${esc(href(x))}"><span>${esc(x.title)}<small>${esc(x.note)}</small></span></a>`).join('') || '<p class="none">还是空的。可以新建一份，或者打开一份已有的记忆，移到这里。</p>'}</div>` : ''}
+      ${f.head ? ['memory', 'skill'].map(k => `<div class="inside"><h2>${KINDS[k]}<button class="plain strong" data-add="${k}">新建${KINDS[k]}</button></h2>${inFolder(f.folder).filter(x => x.category === k).map(x => `<a class="row" href="${esc(href(x))}"><span>${esc(x.title)}<small>${esc(x.note)}</small></span></a>`).join('') || `<p class="none">${k === 'memory' ? '还没有。这类项目的背景、规范和经验放这里。' : '还没有。可以反复照着做的操作步骤放这里。'}</p>`}</div>`).join('') : ''}
       <div class="md">${heading && f.category === 'skill' && heading !== f.title ? `<h2>${esc(heading)}</h2>` : ''}${markdown(body, rel)}</div>
     </article>
     <aside class="side">
@@ -323,7 +327,7 @@ async function renderDoc(view, rel) {
         ${to.length || from.length || lost.length ? '' : '<p class="none">还没有关联。编辑时输入 @ 就能引用其他内容。</p>'}
       </section>
       ${logs.logs.length ? `<section class="box"><h2>最近改动</h2>${logs.logs.map(l => `<p class="log">${esc(l.summary)}<small>${esc(l.created_at.slice(0, 16))} · ${esc(l.action === '工具分发' ? '工具' : l.action)}</small></p>`).join('')}</section>` : ''}
-      <div class="file-actions"><code>${esc(rel)}</code><button class="plain" id="reveal">在访达中显示</button>${moveTo.length ? `<select class="plain" id="move" aria-label="移到其他位置"><option value="">移到…</option>${moveTo.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('')}</select>` : ''}${f.head ? '<button class="plain" id="rename">改名</button>' : ''}<button class="plain bad" id="remove">${f.head ? '删除文件夹' : '删除'}</button></div>
+      <div class="file-actions"><code>${esc(rel)}</code><button class="plain" id="reveal">在访达中显示</button>${moveTo.length ? `<select class="plain" id="move" aria-label="移到其他位置"><option value="">移到…</option>${moveTo.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('')}</select>` : ''}${f.category === 'memory' && !f.head ? '<button class="plain" id="toSkill">改成技能</button>' : ''}${f.head ? '<button class="plain" id="rename">改名</button>' : ''}<button class="plain bad" id="remove">${f.head ? '删除文件夹' : '删除'}</button></div>
     </aside></div>`;
 
   $('#edit').onclick = () => startEdit(f, file);
@@ -342,25 +346,27 @@ async function renderDoc(view, rel) {
   };
   if ($('#move')) $('#move').onchange = async e => {
     const to = e.target.value.slice(1);
-    if (!await moved('/api/file/move', {rel_path: rel, folder: to}, `已移到${to ? `「${to}」` : '通用记忆'}`)) e.target.value = '';
+    if (!await moved('/api/file/move', {rel_path: rel, folder: to}, `已移到${to ? `「${to}」` : general}`)) e.target.value = '';
   };
-  if ($('#addInside')) $('#addInside').onclick = () => { newForm = {...blank(), folder: f.folder}; go('#/new'); };
-  if ($('#rename')) $('#rename').onclick = () => {
+  $$('[data-add]').forEach(b => b.onclick = () => { newForm = {...blank(b.dataset.add), folder: f.folder}; go('#/new'); });
+  // Turns the title into a one-line form.
+  const askName = (attrs, button, submit) => {
     const box = document.createElement('form');
     box.className = 'rename';
-    box.innerHTML = `<input class="title" required maxlength="80" autocomplete="off" aria-label="文件夹名称" value="${esc(f.folder)}"><button type="button" class="soft">取消</button><button class="primary">改名</button>`;
+    box.innerHTML = `<input class="title" required maxlength="80" autocomplete="off" ${attrs}><button type="button" class="soft">取消</button><button class="primary">${button}</button>`;
     $('.sheet-head').replaceChildren(box);
-    const input = $('input', box), name = f.folder;
-    input.focus(); input.select();
+    const input = $('input', box);
+    input.focus(); input.select(); box.scrollIntoView({block: 'nearest'});
     input.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); render(); } };
     $('.soft', box).onclick = () => render();
-    box.onsubmit = async e => {
-      e.preventDefault();
-      const to = input.value.trim(), shown = (store.get('td-folders') || []).includes(name);
-      if (to === name) return render();
-      if (await moved('/api/project/rename', {folder: name, name: to}, `已改名为「${to}」`) && shown) { openFolder(name, false); openFolder(to); renderRack(); }
-    };
+    box.onsubmit = e => { e.preventDefault(); submit(input.value.trim()); };
   };
+  if ($('#rename')) $('#rename').onclick = () => askName(`aria-label="文件夹名称" value="${esc(f.folder)}"`, '改名', async to => {
+    const name = f.folder, shown = (store.get('td-folders') || []).includes(name);
+    if (to === name) return render();
+    if (await moved('/api/project/rename', {folder: name, name: to}, `已改名为「${to}」`) && shown) { openFolder(name, false); openFolder(to); renderRack(); }
+  });
+  if ($('#toSkill')) $('#toSkill').onclick = () => askName(`aria-label="技能名称" placeholder="技能的英文名，如 ${SLUG_HINT}" ${SLUG}`, '改成技能', name => moved('/api/file/to-skill', {rel_path: rel, name}, '已改成技能，正文没有变'));
   bindWho(f);
 }
 function whoBox(f) {
@@ -565,14 +571,14 @@ function renderNew(view, panel) {
   editing = {dirty: Boolean(f.content || f.name)};
   if (f.folder && !readyFolders().includes(f.folder)) f.folder = '';
   const project = f.kind === 'project', places = readyFolders();
-  const why = {project: '做同一类项目时共用的记忆，放在一个文件夹里。平时的对话不会读到。', memory: '你的偏好、背景、经验和要求', skill: '一套可以反复使用的做事步骤', mcp: '外部工具的连接配置'};
+  const why = {project: '做同一类项目时共用的记忆和技能，放在一个文件夹里。平时的对话不会读到。', memory: '你的偏好、背景、经验和要求', skill: '一套可以反复使用的做事步骤', mcp: '外部工具的连接配置'};
   view.innerHTML = `<div class="doc editing"><form class="write ${f.always && f.kind === 'memory' ? 'always' : f.kind}">
     <div class="sheet">
       <div class="kinds">${project ? '<h2>新建项目文件夹</h2>' : (f.kind === 'mcp' ? ['mcp'] : ['memory', 'skill']).map(k => `<button type="button" class="${k}" data-k="${k}" aria-pressed="${f.kind === k}">${KINDS[k]}</button>`).join('')}</div>
       <p class="lead" style="margin-bottom:10px;font-size:14px">${why[f.kind]}</p>
-      ${f.kind === 'memory' && places.length ? `<label class="place">存到<select id="place"><option value="">通用记忆</option>${places.map(n => `<option ${n === f.folder ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>` : ''}
+      ${['memory', 'skill'].includes(f.kind) && places.length ? `<label class="place">存到<select id="place"><option value="">通用${KINDS[f.kind]}</option>${places.map(n => `<option ${n === f.folder ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>` : ''}
       ${f.kind === 'memory' && !f.folder ? `<div class="seg" style="width:fit-content;margin:0 0 14px"><button type="button" data-load="" aria-pressed="${!f.always}">用到再读</button><button type="button" data-load="1" aria-pressed="${f.always}">每次都带</button></div>` : ''}
-      <input class="title" name="name" required maxlength="80" autocomplete="off" aria-label="名称" placeholder="${f.kind === 'skill' ? '名称，如 weekly-report' : project ? '文件夹名称，如 课程课件' : '名称'}" ${f.kind === 'skill' ? 'pattern="[a-z0-9]+(-[a-z0-9]+)*" title="小写英文或数字，单词间用短横线"' : ''}>
+      <input class="title" name="name" required maxlength="80" autocomplete="off" aria-label="名称" placeholder="${f.kind === 'skill' ? '名称，如 weekly-report' : project ? '文件夹名称，如 课程课件' : '名称'}" ${f.kind === 'skill' ? SLUG : ''}>
       <input class="desc" name="description" required autocomplete="off" aria-label="简介" placeholder="${f.kind === 'skill' ? '什么时候该用它？AI 靠这句话判断' : project ? '做什么项目时用？写上项目名，AI 判断得更准' : '什么情况下该读它？AI 靠这句话判断'}">
       <textarea class="editor" name="content" ${project ? '' : 'required'} aria-label="正文" placeholder="${project ? '这类项目共同的背景和约定，可以先空着' : '正文，输入 @ 引用其他内容'}"></textarea>
     </div>
@@ -587,13 +593,14 @@ function renderNew(view, panel) {
     title: '让 AI 帮我写',
     hello: '说说你的想法，它会把草稿填到左边，你可以接着改。',
     hints: ['先问我几个问题，再帮我写'],
-    context: () => ({form: {...(newForm.kind === 'project' && {用途: '项目文件夹的说明。name 是这类项目的名称，description 写做什么项目时用，content 写这类项目共同的背景和约定'}), ...(newForm.folder && {用途: `只在「${newForm.folder}」这类项目里用的记忆`}), kind: newForm.kind === 'project' ? 'memory' : newForm.kind === 'memory' && newForm.always ? 'rule' : newForm.kind, name: newForm.name, description: newForm.description, content: newForm.content}}),
+    context: () => ({form: {...(newForm.kind === 'project' && {用途: '项目文件夹的说明。name 是这类项目的名称，description 写做什么项目时用，content 写这类项目共同的背景和约定'}), ...(newForm.folder && {用途: `只在「${newForm.folder}」这类项目里用的${KINDS[newForm.kind]}`}), kind: newForm.kind === 'project' ? 'memory' : newForm.kind === 'memory' && newForm.always ? 'rule' : newForm.kind, name: newForm.name, description: newForm.description, content: newForm.content}}),
     lock: on => $$('form.write :is(input,textarea,button)').forEach(x => { if (x.id !== 'cancel' && x.id !== 'toAI') x.disabled = on; }),
     apply: ({draft}) => {
       if (!draft) return;
       const before = {...newForm}, put = x => { newForm = {...newForm, ...x}; renderNew(view, talk); };
       const text = {name: draft.name, description: draft.description, content: draft.content};
-      if (newForm.kind === 'project' || newForm.folder) put(text);
+      if (newForm.kind === 'project') put(text);
+      else if (newForm.folder) put({...text, kind: draft.kind === 'skill' ? 'skill' : 'memory'});
       else put({...text, always: draft.kind === 'rule', kind: draft.kind === 'rule' ? 'memory' : draft.kind});
       return () => put({...before, give: newForm.give});
     },
@@ -604,8 +611,8 @@ function renderNew(view, panel) {
   const ta = form.elements.content;
   ta.addEventListener('input', () => fit(ta)); fit(ta);
   if ($('#place')) $('#place').onchange = e => { f.folder = e.target.value; renderNew(view, talk); };
-  mentions(ta, () => project ? `projects/${f.name || 'x'}/${HEAD}` : `${f.folder ? 'projects/' + f.folder : FOLDERS[f.kind]}/${f.name || 'x'}${f.kind === 'skill' ? '/SKILL.md' : '.md'}`);
-  $$('[data-k]').forEach(b => b.onclick = () => { f.kind = b.dataset.k; if (f.kind !== 'memory') f.folder = ''; renderNew(view, talk); });
+  mentions(ta, () => project ? `projects/${f.name || 'x'}/${HEAD}` : `${f.folder ? 'projects/' + f.folder + (f.kind === 'skill' ? '/skills' : '') : FOLDERS[f.kind]}/${f.name || 'x'}${f.kind === 'skill' ? '/SKILL.md' : '.md'}`);
+  $$('[data-k]').forEach(b => b.onclick = () => { f.kind = b.dataset.k; renderNew(view, talk); });
   bindGive(view, f.give);
   $$('[data-load]').forEach(b => b.onclick = () => { f.always = Boolean(b.dataset.load); renderNew(view, talk); });
   if ($('#tpl')) $('#tpl').onclick = () => insertTemplate(ta, f.name);
@@ -651,9 +658,9 @@ function renderInbox(view) {
     ${drafts.map((d, i) => {
       const at = byRel[d.target], name = esc(at?.title || d.target);
       return `<section class="sheet ${d.action === 'new' ? (d.always ? 'always' : d.kind) : at?.tone || ''}" data-i="${i}">
-        <div class="card-top"><span class="tag">${d.action === 'new' ? '新' + KINDS[d.kind] : d.action === 'update' ? '补充「' + name + '」' : '改写「' + name + '」'}</span><small>${d.from ? esc(d.from) + ' · ' : ''}${esc(d.created_at)}</small></div>
+        <div class="card-top"><span class="tag">${d.action === 'new' ? `<span class="kinds">${['memory', 'skill'].map(k => `<button type="button" data-kind="${k}" aria-pressed="${d.kind === k}">${KINDS[k]}</button>`).join('')}</span>` : d.action === 'update' ? '补充「' + name + '」' : '改写「' + name + '」'}</span><small>${d.from ? esc(d.from) + ' · ' : ''}${esc(d.created_at)}</small></div>
         ${d.action === 'new' ? `<input class="title" name="title" maxlength="80" aria-label="名称" value="${esc(d.title)}"><input class="desc" name="note" aria-label="什么时候该读它" placeholder="什么情况下该读它？AI 靠这句话判断" value="${esc(d.note)}">`
-            + (d.kind === 'memory' && readyFolders().length ? `<label class="place">存到<select name="folder"><option value="">通用记忆</option>${readyFolders().map(n => `<option ${n === d.folder ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>` : '')
+            + (readyFolders().length ? `<label class="place">存到<select name="folder"><option value="">通用${KINDS[d.kind]}</option>${readyFolders().map(n => `<option ${n === d.folder ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>` : '')
           : `<h2>${esc(d.title)}</h2>${d.note ? `<p class="lead">${esc(d.note)}</p>` : ''}`}
         ${d.action === 'replace' && d.before ? `<div class="diff">${diff(d.before, d.content)}</div>` : `<textarea class="editor" name="content" aria-label="正文">${esc(d.content)}</textarea>`}
         ${d.problem ? `<p class="none" style="color:var(--bad)">${esc(d.problem)}</p>` : ''}
@@ -666,6 +673,17 @@ function renderInbox(view) {
     bindGive(el, give);
     const place = $('[name=folder]', el), row = $('.give', el);
     if (place && row) (place.onchange = () => { row.style.visibility = place.value ? 'hidden' : ''; })();
+    // A skill needs an English name; keep the original title around in case of switching back.
+    let kind = d.kind, title = $('[name=title]', el), names = {[d.kind]: d.title};
+    $$('[data-kind]', el).forEach(b => b.onclick = () => {
+      if (b.dataset.kind === kind) return;
+      names[kind] = title.value; kind = b.dataset.kind; editing = {dirty: true};
+      title.value = names[kind] ?? (kind === 'memory' || /^[a-z0-9]+(-[a-z0-9]+)*$/.test(title.value) ? title.value : '');
+      title.placeholder = kind === 'skill' ? '技能的英文名，如 ' + SLUG_HINT : '名称';
+      $$('[data-kind]', el).forEach(x => x.setAttribute('aria-pressed', x === b));
+      if (place) place.options[0].text = '通用' + KINDS[kind];
+      if (!title.value) title.focus();
+    });
     $$('input,textarea', el).forEach(x => { x.oninput = () => { editing = {dirty: true}; if (x.tagName === 'TEXTAREA') fit(x); }; if (x.tagName === 'TEXTAREA') fit(x); });
     const done = async () => { editing = null; await load(); render(); };
     $('[data-drop]', el).onclick = async () => {
@@ -674,7 +692,7 @@ function renderInbox(view) {
     };
     $('[data-accept]', el).onclick = async () => {
       busy(true);
-      const body = {id: d.id, sha256: d.sha256};
+      const body = {id: d.id, sha256: d.sha256, kind};
       for (const k of ['title', 'note', 'content', 'folder']) if ($(`[name=${k}]`, el)) body[k] = $(`[name=${k}]`, el).value;
       try {
         const res = await call('/api/inbox/accept', body);
@@ -837,7 +855,7 @@ const createFolder = (name = '') => { if (!guard()) return; editing = null; newF
 const create = ai => { if (!guard()) return; editing = null; newForm = {...blank(), ...(ai && {ai})}; go('#/new'); };
 $('#newAI').onclick = () => create(true);
 $('#newManual').onclick = () => create();
-$('#tdImport').onArchived = async (res, message) => { query = search.value = ''; await load(); if (!editing) go(/^skills/.test(res.rel_path) ? href(byRel[res.rel_path]) : '#/'); undoable(message, res.undo); };
+$('#tdImport').onArchived = async (res, message) => { query = search.value = ''; await load(); if (!editing) go(/SKILL\.md$/.test(res.rel_path) ? href(byRel[res.rel_path]) : '#/'); undoable(message, res.undo); };
 const search = $('#search');
 search.oninput = () => { query = search.value; renderRack(); };
 search.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) $('#list .item a')?.click(); else if (e.key === 'Escape' && query) { e.stopPropagation(); query = search.value = ''; renderRack(); } };

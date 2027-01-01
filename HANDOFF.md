@@ -13,7 +13,7 @@
 2. **分发**（`workbench/library_engine.py`）：
    - 记忆：每个工具一段标记内容，由 `render_block` 整体生成，包含每次都带的全文、按需目录和投稿方式。这段内容本身就是接入状态，不另记账。
    - 读取方式写在文件开头的 `load: always`，`rules/` 里的文件默认每次都带。
-   - 项目记忆：`projects/<文件夹>/说明.md` 代表整个文件夹，只有它能接入，其余文件跟随（`project_doc`）。改名和移动走 `move_assets`，会用 `relink` 修正引用。
+   - 项目：`projects/<文件夹>/说明.md` 代表整个文件夹，只有它能接入，其余记忆和 `skills/<名称>/SKILL.md` 跟随（`project_doc`）。项目技能不建软链，由 AI 按需读取，`collect_personal_files` 把它们放在 docs 里，不进入技能分发。改名和移动走 `move_assets`，会用 `relink` 修正引用。
    - 技能用软链，MCP 按各工具原生格式写入，归属记在 `applied_entries`，写入前备份到 `config_backups`。
    - 从网址收技能在 `repo_skills.py`：先只取目录，再批量取技能文件夹，放在临时目录等用户挑选，绝不运行仓库内容。
    - **收件箱**：AI 只写 `library/inbox/`，收下时才变更正式内容。编辑和新建页共用 `app.js` 里的 `companion` 对话栏，AI 只改表单里的草稿，保存仍走原来的接口。MCP 服务形式的搜索和读取暂不做，等内容多到目录不够用再考虑。
@@ -37,7 +37,7 @@ python3 workbench/server.py
 
 `workbench/index.html`、`app.js`、`app.css` 是全部界面代码，导入弹窗在 `intake.html`。左侧列表始终在，由 `renderRack` 绘制；右边按地址栏切换：`#/`（宽屏打开上次看的内容，手机显示列表）、`#/graph`、`#/f/<路径>`、`#/new`、`#/settings`。
 
-设计取舍：列表只做三件事，即管理内容、给工具用、看关联，用户只需要理解记忆（含按文件夹管理的项目记忆）和技能两种内容。低频功能和 MCP 放进设置，不要加回列表。接入直接生效并提供撤销，不弹确认框。
+设计取舍：列表只做三件事，即管理内容、给工具用、看关联，用户只需要理解记忆和技能两种内容，两者都可以按项目文件夹管理。低频功能和 MCP 放进设置，不要加回列表。接入直接生效并提供撤销，不弹确认框。
 
 测试：`cd workbench && python3 -m unittest test_intake`。涉及接入的手动测试请把 `HOME` 指向临时目录并使用仓库副本，避免改动本机工具配置。
 

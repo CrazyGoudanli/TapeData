@@ -377,9 +377,10 @@ def with_front_matter(text: str, key: str, value: Optional[str]) -> str:
 
 
 def project_doc(rel: str) -> str:
-    """项目记忆以文件夹为单位接入，返回代表整个文件夹的说明文件；其他内容返回空。"""
+    """项目里的记忆和技能以文件夹为单位接入，返回代表整个文件夹的说明文件；其他内容返回空。"""
     parts = rel.split("/")
-    return f"projects/{parts[1]}/{PROJECT_DOC}" if parts[0] == "projects" and len(parts) == 3 else ""
+    inside = len(parts) == 3 or (len(parts) == 5 and parts[2] == "skills" and parts[4] == "SKILL.md")
+    return f"projects/{parts[1]}/{PROJECT_DOC}" if parts[0] == "projects" and inside else ""
 
 
 def is_always(rel_path: str, text: str) -> bool:
@@ -443,12 +444,14 @@ def render_block(rels: List[str], root: Path) -> str:
         parts.append("我的个人资料。任务与某一项相关时先读原文，不要猜：\n" + "\n".join(index))
     if projects:
         parts.append("做下面这几类项目时，先读对应的说明，再列出同一文件夹里的其他文件，用得上的也读（开头写着什么时候该读）。"
+                     "其中 `skills/*/SKILL.md` 是这类项目的技能，做到对应的事时照着步骤执行。"
                      "无关的任务不用读：\n" + "\n".join(projects))
     parts.append(
         f"发现值得长期保留的偏好、方法或经验时，写一份草稿到 `{short_path(root / 'inbox')}/`，并告诉我一声，我会在工作台确认。"
         "每个主题一个 .md 文件，格式：\n"
         "```\n---\ntitle: 主题\nnote: 什么情况下应该读它\nfrom: 你的名称\n---\n正文\n```\n"
         "补充已有内容时，加一行 `update: memory/文件名.md`，正文只写新增部分。"
+        "如果是一套可以照着做的操作步骤，加一行 `type: skill`，title 用小写英文和短横线。"
         + ("只对上面某一类项目有用的，加一行 `project: 文件夹名`。" if projects else "") +
         "不写密钥、单个项目的细节和临时任务。除此之外，未经我同意不要修改个人库。"
     )
@@ -1283,9 +1286,9 @@ def build_library_state(
     # 1. 记忆状态：直接读取工具里的内容
     using = {a["id"]: set(used_memories(a)) for a in installed_agents}
     for doc in docs:
-        if doc["category"] not in ("rule", "memory"):
-            continue
         rel = doc["rel_path"]
+        if doc["category"] not in ("rule", "memory") and not project_doc(rel):
+            continue
         key = project_doc(rel) or rel
         asset_states[rel] = {"kind": "memory", "agents": [
             {

@@ -74,7 +74,9 @@ button.jack:hover,.row:hover>.jack{border-color:var(--c);transform:scale(1.12)}
 #list .with,.inside h2{display:flex;justify-content:space-between;align-items:center}
 .fold{position:relative}.fold .caret{position:absolute;z-index:1;left:0;top:0;display:grid;place-items:center;width:28px;height:100%;color:var(--mute)}.caret:hover{color:var(--ink)}
 .caret svg{width:15px;height:15px;transition:transform .12s}.caret[aria-expanded=true] svg{transform:rotate(90deg)}
-.folder a{padding-left:30px}.kid a{grid-column:1/-1;padding-left:46px;font-weight:450}#list .none.kid{padding:6px 12px 8px 46px}
+.folder a{padding-left:30px}.kid{display:flex}.kid a{flex:1;min-width:0;padding-left:46px;font-weight:450}
+.kind{flex:none;margin-right:6px;padding:1px 8px;border-radius:6px;background:var(--off);color:var(--sub);font-size:12.5px;line-height:20px}.kind.skill{background:var(--memory);color:var(--memory-ink)}
+.where{display:flex;align-items:center;gap:4px;margin-bottom:8px;font-size:14px;color:var(--sub)}.tag .kinds{margin:0}#list .none.kid{padding:6px 12px 8px 46px}
 .found{display:flex;align-items:center;gap:14px;padding:8px 12px}.found span{flex:1;min-width:0;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tabs{display:flex;gap:4px;padding:10px 12px;border-top:1px solid var(--line)}
 .tabs a{padding:7px 12px;border-radius:8px;color:var(--sub);font-size:14.5px}.tabs a:hover{color:var(--ink);background:var(--hover)}.tabs a[aria-current]{background:var(--off);color:var(--ink);font-weight:600}
