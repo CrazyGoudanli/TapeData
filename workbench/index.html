@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TapeData</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23ff5d86' d='M1 3h30v10H1z'/%3E%3Cpath fill='%236a4bf0' d='M11 3h10v28H11z'/%3E%3Cpath fill='%234a28b8' d='M11 3h10v10H11z'/%3E%3C/svg%3E">
+<script>
+document.documentElement.dataset.theme=localStorage.getItem('td-theme')||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');
+</script>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<aside class="rack" aria-label="全部内容">
+  <div class="rack-head">
+    <a class="brand" href="#/" aria-label="TapeData 首页"><svg width="32" height="32" viewBox="0 0 64 64" aria-hidden="true"><path fill="#ff5d86" d="M4 10h56l-2.5 3 2.5 3-2.5 3 2.5 3-2.5 3 2.5 3H4l2.5-3L4 22l2.5-3L4 16l2.5-3z"/><path fill="#6a4bf0" d="M23 10h18v49l-3-2.5-3 2.5-3-2.5-3 2.5-3-2.5-3 2.5z"/><path fill="#4a28b8" d="M23 10h18v18H23z"/></svg><b>TapeData</b></a>
+    <div class="new-wrap">
+      <button class="primary" id="newBtn" aria-haspopup="menu" aria-expanded="false">新建</button>
+      <div class="menu" id="newMenu" role="menu" hidden>
+        <button role="menuitem" id="newAI"><b>让 AI 帮我写</b><span>说说你的想法，它来起草</span></button>
+        <button role="menuitem" id="tdImport"><b>导入文件</b><span>从文件、文件夹或 ZIP 里提取记忆</span></button>
+        <button role="menuitem" id="newManual"><b>自己写</b><span>从空白开始</span></button>
+      </div>
+    </div>
+  </div>
+  <label class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+    <input id="search" type="search" placeholder="搜索" aria-label="搜索内容"><kbd>⌘K</kbd></label>
+  <div id="list"></div>
+  <nav class="tabs"><a href="#/graph" data-tab="graph">关系图</a><a href="#/settings" data-tab="settings">设置</a></nav>
+</aside>
+<a class="back" href="#/">‹ 全部内容</a>
+<main id="view" tabindex="-1"></main>
+<div id="toasts" role="status"></div>
+<script src="/app.js"></script>
+</body>
+</html>

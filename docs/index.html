@@ -1,0 +1,362 @@
+<!doctype html>
+<!-- TapeData 项目介绍页。演示内容全部虚构，只在本页内运行，不连接本地工作台。 -->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>TapeData · 换个 AI，不用从头再教</title>
+<meta name="description" content="把你的偏好、经验和技能存成一份，Claude Code、Codex、Gemini 和 Cursor 都能用。">
+<meta property="og:title" content="TapeData · 换个 AI，不用从头再教">
+<meta property="og:description" content="把你的偏好、经验和技能存成一份，各个 AI 工具都能用。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23ff5d86' d='M1 3h30v10H1z'/%3E%3Cpath fill='%236a4bf0' d='M11 3h10v28H11z'/%3E%3Cpath fill='%234a28b8' d='M11 3h10v10H11z'/%3E%3C/svg%3E">
+<script>
+(() => { let t; try { t = localStorage.getItem('td-site-theme'); } catch {}
+document.documentElement.dataset.theme = t || (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light'); })();
+</script>
+<style>
+:root{
+  color-scheme:light;
+  --bg:#fff;--ink:#17181c;--sub:#565861;--mute:#6f717b;--line:#e6e6e9;--hover:#f8f8f9;--off:#f2f2f3;--press:#e6e6e9;--ring:#cfd0d6;
+  --solid:#17181c;--on-solid:#fff;--focus:#2f6bff;--good:#15704f;--bad:#c6363c;
+  --claude:#e0704a;--codex:#159c74;--gemini:#3f74ee;--cursor:#33343b;--cursor-glyph:#fff;
+  --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;--mono:ui-monospace,Menlo,Consolas,monospace;
+}
+:root[data-theme=dark]{
+  color-scheme:dark;
+  --bg:#16171b;--ink:#f2f2f5;--sub:#b4b6bf;--mute:#9193a0;--line:#2d2e35;--hover:#1c1d22;--off:#26272d;--press:#34353d;--ring:#4b4d58;
+  --solid:#f2f2f5;--on-solid:#17181c;--focus:#7aa7ff;--good:#62cf9d;--bad:#ff8a8c;
+  --cursor:#e4e4ea;--cursor-glyph:#17181c;
+}
+*{box-sizing:border-box;margin:0}
+html{scroll-behavior:smooth;scroll-padding-top:84px}
+body{background:var(--bg);color:var(--ink);font:16px/1.7 var(--sans);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer}
+a{color:inherit;text-decoration:none}
+svg{fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+code,pre{font-family:var(--mono)}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+[hidden]{display:none!important}
+.wrap{max-width:1176px;margin:0 auto;padding:0 28px}
+
+.top{position:sticky;top:0;z-index:10;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(16px)}
+.top .wrap{display:flex;align-items:center;gap:6px;height:68px}
+.brand{display:flex;align-items:center;gap:10px;font-size:17px;font-weight:700;margin-right:auto}
+.brand svg{stroke:none}
+.top nav{display:flex;gap:2px}
+.top nav a{padding:6px 14px;border-radius:8px;color:var(--sub);font-size:15px}
+.top nav a:hover{background:var(--hover);color:var(--ink)}
+.round{display:grid;place-items:center;width:38px;height:38px;border-radius:50%;color:var(--sub)}
+.round:hover{background:var(--off)}.round svg{width:19px;height:19px}
+.primary,.soft{display:inline-flex;align-items:center;justify-content:center;height:40px;padding:0 20px;border-radius:8px;font-size:15px;font-weight:600;white-space:nowrap}
+.primary{background:var(--solid);color:var(--on-solid)}.primary:hover{opacity:.86}
+.soft{background:var(--off)}.soft:hover{background:var(--press)}
+
+.hero{padding-top:84px;padding-bottom:52px}
+h1{font-size:clamp(40px,6.6vw,76px);line-height:1.12;letter-spacing:-.035em;font-weight:750}
+h1 span{display:inline-block}
+.hero p{text-wrap:pretty;max-width:35em;margin:24px 0 30px;color:var(--sub);font-size:19px}
+.hero .primary,.hero .soft{height:48px;padding:0 26px;font-size:16px;margin-right:6px}
+section.wrap{padding-bottom:128px}
+h2{font-size:clamp(28px,3.6vw,40px);line-height:1.25;letter-spacing:-.025em;font-weight:720}
+.intro{max-width:46em;text-wrap:pretty;margin:12px 0 34px;color:var(--sub);font-size:17px}
+
+/* workbench demo */
+.demo{display:grid;grid-template-columns:372px minmax(0,1fr) 330px;min-height:470px;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.demo>div{min-width:0;padding:26px 28px}.demo>div+div{border-left:1px solid var(--line)}
+.demo .list{padding:10px 10px 20px}
+.item{display:grid;grid-template-columns:minmax(0,1fr) repeat(4,36px);align-items:center;justify-items:center;padding-right:6px;border-radius:8px}
+.item .name{justify-self:stretch;padding:10px 12px;border-radius:8px;text-align:left;font-weight:640}
+.item:not(.cols):hover{background:var(--hover)}.item.cur{background:var(--off)!important}
+.cols{height:44px;margin:0 -10px;padding:0 16px 0 10px;border-radius:0;border-bottom:1.5px solid var(--ink)}.cols svg{display:block;width:21px;height:21px;color:var(--c)}
+.list h3{padding:16px 12px 4px;color:var(--mute);font-size:14px;font-weight:500}
+.jack{position:relative;display:grid;place-items:center;width:25px;height:25px;border-radius:50%;border:2px solid var(--ring);transition:transform .12s,border-color .12s}
+.jack::before{content:"";position:absolute;inset:-11px -7px}.jack:hover{border-color:var(--c);transform:scale(1.12)}
+.jack[aria-checked=true]{background:var(--c);border-color:var(--c);color:var(--g,#fff)}
+.jack[aria-checked=true]::after{content:"";width:5px;height:9px;margin-top:-2px;border:solid;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.doc h3{font-size:26px;line-height:1.35;letter-spacing:-.02em}.doc p{color:var(--sub);font-size:15.5px}.doc ul{margin-top:20px;padding-left:20px}.doc li+li{margin-top:8px}
+.doc li button{font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.tool{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:50%;background:var(--c);color:var(--g,#fff)}
+.tool svg{width:17px;height:17px}
+.claude{--c:var(--claude)}.codex{--c:var(--codex)}.gemini{--c:var(--gemini)}.cursor{--c:var(--cursor);--g:var(--cursor-glyph)}
+.view h3{font-size:17px}
+.pick{display:flex;flex-wrap:wrap;gap:4px;margin:12px 0 18px}
+.pick button{padding:4px 12px;border-radius:7px;font-size:14px;color:var(--sub)}
+.view .pick{margin-left:-12px}
+.pick button:hover{background:var(--hover)}
+.pick button[aria-pressed=true]{background:var(--off);color:var(--ink);font-weight:600}
+.path{color:var(--mute);font:13px/1.5 var(--mono);overflow-wrap:anywhere}
+.got{margin-top:12px;font-size:14.5px;line-height:1.7}
+.got h4{margin:16px 0 4px;color:var(--mute);font-size:13px;font-weight:600}
+.got div{overflow-wrap:anywhere}.got code{display:block;color:var(--mute);font-size:12.5px}
+.got .none{color:var(--mute)}
+
+/* inbox demo */
+.inbox{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:16px;align-items:stretch}
+.talk{display:flex;flex-direction:column;justify-content:center;gap:12px;padding:28px;border-radius:12px;border:1px solid var(--line)}
+.talk p{max-width:88%;padding:11px 17px;border-radius:8px;background:var(--off);font-size:15px}
+.talk .me{align-self:flex-end;background:var(--solid);color:var(--on-solid)}
+.talk small{color:var(--mute);font-size:13.5px}
+.draft{display:flex;flex-direction:column;min-height:310px;padding:28px 32px;border-radius:12px;border:1px solid var(--line)}
+.tag{align-self:flex-start;color:var(--mute);font-size:14px}
+.draft h3{margin:4px 0 12px;font-size:21px}
+.lines{padding:12px 0;border-radius:8px;background:var(--hover);font-size:15px}
+.lines>*{display:block;padding:3px 18px;text-decoration:none;color:var(--sub)}
+.lines del{background:color-mix(in srgb,var(--bad) 13%,transparent);color:var(--bad)}.lines ins{background:color-mix(in srgb,var(--good) 15%,transparent);color:var(--good)}
+.draft footer{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:auto;padding-top:22px}
+.draft footer span{margin-right:auto;color:var(--sub);font-size:14.5px}
+
+.ai{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}.ai .talk{justify-content:flex-start;min-height:330px}
+.asks{display:grid;justify-items:start;gap:8px;margin-top:auto}.asks button{padding:8px 14px;border-radius:8px;background:var(--off);font-size:15px;text-align:left}.asks button:hover{background:var(--press)}
+
+/* relations */
+.graph{position:relative;display:flex;justify-content:space-between;align-items:center;padding:40px 64px 40px 104px;border-radius:12px;border:1px solid var(--line)}
+.graph>svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.edge{stroke-width:2.2;transition:opacity .15s}.edge.ref{stroke:var(--mute);stroke-dasharray:5 6}
+.col{position:relative;display:grid;gap:18px;width:230px}
+.node{padding:12px 18px;border-radius:8px;border:1.5px solid var(--ring);background:var(--bg);text-align:left;transition:opacity .15s}
+.node .kind{color:var(--mute);font-size:13px}.node b{display:block;font-size:16px;line-height:1.45}
+.node.agent{display:flex;align-items:center;gap:12px;border-color:transparent;background:var(--off)}
+.graph.focus :is(.node,.edge):not(.hot){opacity:.16}
+.legend{display:flex;flex-wrap:wrap;gap:6px 26px;margin-top:16px;color:var(--sub);font-size:14.5px}
+.legend i{display:inline-block;vertical-align:middle;width:26px;border-top:2.5px solid var(--codex);margin-right:9px}.legend i.ref{border-top:2.5px dashed var(--mute)}
+
+/* start */
+.setup{padding:28px 32px 32px;border-radius:12px;border:1px solid var(--line)}
+.setup .pick{margin:0 0 22px}.setup .pick button{padding:7px 18px;font-size:15px}
+.steps{list-style:none;padding:0;counter-reset:s;display:grid;gap:22px}
+.steps li{counter-increment:s;display:grid;grid-template-columns:30px minmax(0,1fr);column-gap:12px}
+.steps li::before{content:counter(s);grid-row:1/3;color:var(--mute);font-weight:650}
+.cmd{display:flex;align-items:flex-start;gap:12px;margin-top:8px;padding:12px 12px 12px 18px;border-radius:8px;background:var(--hover);grid-column:2}
+.cmd pre{flex:1;min-width:0;padding:4px 0;overflow-x:auto;font-size:14px;line-height:1.7}
+.cmd button{flex:none;height:32px;padding:0 14px;border-radius:7px;background:var(--off);font-size:13.5px;font-weight:600}
+.note{margin-top:24px;color:var(--sub);font-size:14.5px}
+
+.more{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:72px}
+.more h2{font-size:28px;margin-bottom:18px}
+details{border-bottom:1px solid var(--line)}
+summary{display:flex;justify-content:space-between;gap:16px;padding:17px 0;font-weight:600;cursor:pointer;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";color:var(--mute);font-weight:400;font-size:20px;line-height:1.3}details[open] summary::after{content:"−"}
+details p{padding:0 36px 20px 0;color:var(--sub);font-size:15.5px}
+.log{display:grid;gap:22px}.log time{color:var(--mute);font-size:14px}.log b{display:block}.log p{color:var(--sub);font-size:15px}
+.end{padding:28px 0 44px;color:var(--mute);font-size:14.5px}
+.end .wrap{display:flex;justify-content:space-between}
+
+@media(max-width:1120px) and (min-width:901px){.demo{grid-template-columns:340px minmax(0,1fr)}.demo .view{grid-column:1/-1;border-left:0;border-top:1px solid var(--line)}}
+@media(max-width:900px){
+  .demo,.inbox,.more{grid-template-columns:minmax(0,1fr)}.demo>div+div{border-left:0;border-top:1px solid var(--line)}
+  .more{gap:64px}section.wrap{padding-bottom:92px}
+  .graph{padding:30px 24px 30px 46px}.col{width:39%}
+}
+@media(max-width:600px){
+  .wrap{padding:0 18px}.top nav{display:none}.hero{padding-top:48px;padding-bottom:40px}.hero p{font-size:17px}
+  .ai .talk{min-height:0}  .demo>div{padding:22px 20px}.demo .list{padding:6px 8px 16px}.item{padding-right:2px}.cols{margin:0 -8px;padding:0 10px 0 8px}
+  .draft,.setup{padding:22px 20px}.talk{padding:20px}
+  .draft footer{flex-wrap:wrap}.draft footer span{width:100%}
+  .graph{padding:24px 14px 24px 30px}.col{width:41%}.node{padding:10px 12px}.node b{font-size:14.5px}.node.agent{gap:8px}.node .tool{width:26px;height:26px}
+  .cmd{flex-direction:column}.cmd pre{width:100%}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="brand" href="#"><svg width="30" height="30" viewBox="0 0 64 64" aria-hidden="true"><path fill="#ff5d86" d="M4 10h56l-2.5 3 2.5 3-2.5 3 2.5 3-2.5 3 2.5 3H4l2.5-3L4 22l2.5-3L4 16l2.5-3z"/><path fill="#6a4bf0" d="M23 10h18v49l-3-2.5-3 2.5-3-2.5-3 2.5-3-2.5-3 2.5z"/><path fill="#4a28b8" d="M23 10h18v18H23z"/></svg>TapeData</a>
+  <nav aria-label="页面导航"><a href="#try">试用</a><a href="#edit">让 AI 改</a><a href="#inbox">收件箱</a><a href="#relations">关系图</a><a href="#faq">常见问题</a></nav>
+  <button class="round" id="theme" aria-label="切换深色或浅色"><svg viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.500 10.500z"/></svg></button>
+  <a class="primary" href="#start">开始使用</a>
+</div></header>
+
+<main>
+<div class="wrap hero">
+  <h1><span>换个 AI，</span><span>不用从头再教。</span></h1>
+  <p>把你的偏好、经验和技能存成一份，放在自己的电脑上。想让哪个 AI 工具用，点亮它就行。</p>
+  <a class="primary" href="#try">试一试</a><a class="soft" href="#start">开始使用</a>
+</div>
+
+<section id="try" class="wrap" aria-labelledby="tryT">
+  <h2 id="tryT">点亮圆点，AI 就能用上</h2>
+  <p class="intro">每行是一份记忆或技能，每列是一个 AI 工具。点交叉处的圆点试试，旁边会显示那个工具实际收到什么。</p>
+  <div class="demo">
+    <div class="list" id="list"></div>
+    <div class="doc" id="doc"></div>
+    <div class="view"><h3>工具收到的内容</h3><div class="pick" id="pick"></div><div class="path" id="path"></div><div class="got" id="got" aria-live="polite"></div></div>
+  </div>
+</section>
+
+<section id="edit" class="wrap" aria-labelledby="edT">
+  <h2 id="edT">想改哪里，说一声就行</h2>
+  <p class="intro">每份记忆和技能旁边都能和 AI 对话。它直接改正文并标出改动，你满意了再保存。</p>
+  <div class="inbox ai">
+    <div class="draft" id="change" aria-live="polite"></div>
+    <div class="talk" id="chat" aria-live="polite"></div>
+  </div>
+</section>
+
+<section id="inbox" class="wrap" aria-labelledby="inT">
+  <h2 id="inT">AI 来投稿，你来拍板</h2>
+  <p class="intro">接入后的工具知道怎么投稿。聊天里出现值得长期记住的事，它可以写成草稿放进收件箱，你收下才会生效。</p>
+  <div class="inbox">
+    <div class="talk"><p class="me">周报太长了。以后最多写五条，没进展的不用写。</p><p>好，这份已经改短了。我也写了一条草稿放进收件箱，你有空确认一下。</p><small>示例对话</small></div>
+    <div class="draft" id="draft" aria-live="polite"></div>
+  </div>
+</section>
+
+<section id="relations" class="wrap" aria-labelledby="reT">
+  <h2 id="reT">谁在用什么，一眼看清</h2>
+  <p class="intro">这张图跟着上面的列表变化。把鼠标移到任意一项，或点一下，只看和它有关的部分。</p>
+  <div class="graph" id="graph"><svg aria-hidden="true"></svg><div class="col" id="left"></div><div class="col" id="right"></div></div>
+  <div class="legend"><span><i></i>工具在用这份内容</span><span><i class="ref"></i>内容之间的引用</span></div>
+</section>
+
+<section id="start" class="wrap" aria-labelledby="stT">
+  <h2 id="stT">开始使用</h2>
+  <p class="intro">需要 Python 3.9 或更新版本，不用安装其他依赖。</p>
+  <div class="setup"><div class="pick" id="tabs"></div><ol class="steps" id="steps"></ol>
+  <p class="note">目前只在 macOS 上用过，Windows 和 Linux 没有测试。</p></div>
+</section>
+
+<section class="wrap more">
+  <div id="faq"><h2>常见问题</h2>
+    <details><summary>记忆和技能有什么区别？</summary><p>记忆是让 AI 知道的事，比如你的背景和写作习惯。技能是教 AI 做一件事的步骤，比如怎么整理周报。</p></details>
+    <details><summary>记忆多了，会不会每次都塞给 AI？</summary><p>不会。默认只给 AI 一行目录，写明标题、什么时候该读和文件位置，它用到时再打开原文。少数每次都要遵守的要求，可以设成「每次都带」。</p></details>
+    <details><summary>要一直开着工作台吗？</summary><p>不用。内容会直接写进各工具自己的配置，关掉工作台后仍然有效。只有管理内容时才需要打开它。</p></details>
+    <details><summary>会弄乱我原来的配置吗？</summary><p>写入前会先备份。记忆只占配置里带标记的一段，停用时只撤回这一段，你原来写的内容不动。</p></details>
+    <details><summary>我的内容会上传吗？</summary><p>TapeData 不会自动上传。个人库是你电脑上的一个文件夹，要不要备份到自己的私有仓库由你决定。AI 工具读到的内容，会按那个工具自己的方式处理，通常会发送到它的云端。</p></details>
+    <details><summary>改错了怎么办？</summary><p>点亮、编辑、收下和删除都能撤销，最近 20 次操作有效，重启工作台后清空。删除的文件会保留在本机的回收目录里。</p></details>
+  </div>
+  <div><h2>版本记录</h2><div class="log">
+    <div><time datetime="2027-01-02">2027-01-02</time><b>三栏布局、新 logo，编辑时可以让 AI 改</b><p>左边列出全部内容和工具开关，中间阅读编辑，右边看关联或和 AI 对话。</p></div>
+    <div><time datetime="2027-01-01">2027-01-01</time><b>全新工作台和收件箱</b><p>内容变成卡片墙，改动直接生效、可以撤销。个人内容和程序分开存放。</p></div>
+    <div><time datetime="2026-12-29">2026-12-29</time><b>导入文件</b><p>拖入文件、文件夹或 ZIP，让 AI 整理成记忆。</p></div>
+    <div><time datetime="2026-12-22">2026-12-22</time><b>接入多个工具</b><p>支持 Claude Code、Codex、Gemini 和 Cursor。</p></div>
+    <div><time datetime="2026-12-20">2026-12-20</time><b>第一版</b><p>用 Markdown 保存记忆和技能，支持引用和关系图。</p></div>
+  </div></div>
+</section>
+</main>
+<footer class="end"><div class="wrap"><span>TapeData。本页示例均为虚构。<a href="https://github.com/CrazyGoudanli/TapeData" style="text-decoration:underline;text-underline-offset:3px">在 GitHub 上查看源码</a></span><a href="#">回到顶部</a></div></footer>
+
+<script>
+const $ = s => document.querySelector(s);
+const TOOLS = {
+  claude: ['Claude Code', '~/.claude/CLAUDE.md', '<path d="M12 3.5v17M3.5 12h17M6 6l12 12M18 6 6 18"/>'],
+  codex: ['Codex', '~/.codex/AGENTS.md', '<path d="m5.5 7.5 4.5 4.5-4.5 4.5M13 17h5.5"/>'],
+  gemini: ['Gemini', '~/.gemini/GEMINI.md', '<path fill="currentColor" stroke="none" d="M12 2c.9 5.6 4.4 9.1 10 10-5.6.9-9.1 4.4-10 10-.9-5.6-4.4-9.1-10-10 5.6-.9 9.1-4.4 10-10z"/>'],
+  cursor: ['Cursor', '~/.cursor/rules/tapedata.mdc', '<path d="m12 3 8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.500 8-4.500M12 12v9"/>'],
+};
+const ITEMS = [
+  {id: 'core', tone: 'always', kind: '每次都带', title: '基本要求', note: '用中文回答，先给结论。需求不明确时先问我。', body: ['默认使用中文', '先给结论，再说理由', '需求不明确时，先问一两个关键问题'], use: ['claude', 'codex']},
+  {id: 'style', tone: 'memory', kind: '用到再读', title: '写作习惯', note: '写周报、文档或邮件时', file: 'memory/writing.md', body: ['先写最重要的一件事', '再列下周要跟进的事', '句子要短'], use: ['codex']},
+  {id: 'me', tone: 'memory', kind: '用到再读', title: '个人情况', note: '需要了解我的工作和常用工具时', file: 'memory/profile.md', body: ['做产品设计，常和研发一起工作', '平时用 Mac，文档写在 Markdown 里'], use: []},
+  {id: 'weekly', tone: 'skill', kind: '技能', title: '周报整理', note: '把一周的记录整理成一份周报', body: ['收集这一周的记录', '按项目归类，去掉重复', '按照「写作习惯」写成周报'], use: [], ref: 'style'},
+];
+let shown = 'codex', opened = 'style';
+const glyph = id => `<svg viewBox="0 0 24 24" aria-hidden="true">${TOOLS[id][2]}</svg>`;
+
+function render() {
+  const ids = Object.keys(TOOLS), cur = ITEMS.find(f => f.id === opened);
+  $('#list').innerHTML = `<div class="item cols"><span></span>${ids.map(t => `<span class="${t}" title="${TOOLS[t][0]}">${glyph(t)}</span>`).join('')}</div>` + [...new Set(ITEMS.map(f => f.kind))].map(k => `<h3>${k}</h3>` + ITEMS.filter(f => f.kind === k).map(f => `<div class="item ${f === cur ? 'cur' : ''}"><button class="name" data-open="${f.id}" aria-pressed="${f === cur}">${f.title}</button>${ids.map(t => `<button class="jack ${t}" role="switch" aria-checked="${f.use.includes(t)}" data-item="${f.id}" data-tool="${t}" aria-label="${TOOLS[t][0]} 使用「${f.title}」" title="${TOOLS[t][0]}"></button>`).join('')}</div>`).join('')).join('');
+  $('#doc').innerHTML = `<h3>${cur.title}</h3><p>${cur.note}</p><ul>${cur.body.map(x => `<li>${x.replace('「写作习惯」', '<button data-open="style">写作习惯</button>')}</li>`).join('')}</ul>`;
+  $('#pick').innerHTML = Object.entries(TOOLS).map(([id, t]) => `<button data-show="${id}" aria-pressed="${id === shown}">${t[0]}</button>`).join('');
+  const mine = ITEMS.filter(f => f.use.includes(shown)), part = tone => mine.filter(f => f.tone === tone);
+  const memories = mine.some(f => f.tone !== 'skill');
+  $('#path').textContent = memories ? '写入 ' + TOOLS[shown][1] : '';
+  $('#got').innerHTML = mine.length ? [
+    part('always').map(f => `<h4>每次都带，写入全文</h4><div>${f.note}</div>`).join(''),
+    part('memory').length ? `<h4>用到再读，只写目录</h4>${part('memory').map(f => `<div>${f.title}：${f.note}<code>~/TapeData/library/${f.file}</code></div>`).join('')}` : '',
+    part('skill').map(f => `<h4>技能，链接到它的技能目录</h4><div>${f.title}</div>`).join(''),
+    memories ? '<h4>另外附上</h4><div>怎么往收件箱投稿</div>' : '',
+  ].join('') : `<div class="none">还没有内容。点亮列表里 ${TOOLS[shown][0]} 那一列的圆点试试。</div>`;
+  $('#left').innerHTML = ITEMS.map(f => `<button class="node" data-node="${f.id}"><span class="kind">${f.tone === 'skill' ? '技能' : '记忆'}</span><b>${f.title}</b></button>`).join('');
+  $('#right').innerHTML = Object.entries(TOOLS).map(([id, t]) => `<button class="node agent" data-node="${id}"><span class="tool ${id}">${glyph(id)}</span><b>${t[0]}</b></button>`).join('');
+  lines();
+}
+function lines() {
+  const g = $('#graph'), box = g.getBoundingClientRect();
+  const at = id => { const r = g.querySelector(`[data-node=${id}]`).getBoundingClientRect(); return {l: r.left - box.left, r: r.right - box.left, y: r.top - box.top + r.height / 2}; };
+  let out = '';
+  for (const f of ITEMS) {
+    const a = at(f.id);
+    for (const t of f.use) { const b = at(t), m = (a.r + b.l) / 2; out += `<path class="edge" data-a="${f.id}" data-b="${t}" style="stroke:var(--${t})" d="M${a.r} ${a.y}C${m} ${a.y} ${m} ${b.y} ${b.l} ${b.y}"/>`; }
+    if (f.ref) { const b = at(f.ref), x = a.l - Math.min(70, a.l * .9); out += `<path class="edge ref" data-a="${f.id}" data-b="${f.ref}" d="M${a.l} ${a.y}C${x} ${a.y} ${x} ${b.y} ${b.l} ${b.y}"/>`; }
+  }
+  g.querySelector('svg').innerHTML = out;
+}
+function focusNode(id) {
+  const g = $('#graph'), hot = new Set([id]);
+  g.classList.toggle('focus', Boolean(id));
+  g.querySelectorAll('.edge').forEach(e => { const on = e.dataset.a === id || e.dataset.b === id; e.classList.toggle('hot', on); if (on) hot.add(e.dataset.a).add(e.dataset.b); });
+  g.querySelectorAll('.node').forEach(n => n.classList.toggle('hot', hot.has(n.dataset.node)));
+}
+const openItem = e => { const b = e.target.closest('[data-open]'); if (b) { opened = b.dataset.open; render(); $(`#list [data-open=${opened}]`).focus({preventScroll: true}); } return b; };
+$('#doc').onclick = openItem;
+$('#list').onclick = e => {
+  if (openItem(e)) return;
+  const b = e.target.closest('[data-tool]'); if (!b) return;
+  const {item, tool} = b.dataset, f = ITEMS.find(x => x.id === item);
+  f.use = f.use.includes(tool) ? f.use.filter(t => t !== tool) : [...f.use, tool];
+  shown = tool; render(); $(`[data-item=${item}][data-tool=${tool}]`).focus({preventScroll: true});
+};
+$('#pick').onclick = e => { const b = e.target.closest('[data-show]'); if (b) { shown = b.dataset.show; render(); $(`[data-show=${shown}]`).focus({preventScroll: true}); } };
+const g = $('#graph');
+g.onpointerover = e => { if (e.pointerType === 'mouse') focusNode(e.target.closest('[data-node]')?.dataset.node); };
+g.onpointerleave = e => { if (e.pointerType === 'mouse') focusNode(); };
+g.onclick = e => focusNode(e.target.closest('[data-node]')?.dataset.node);
+g.addEventListener('focusin', e => { if (e.target.matches(':focus-visible')) focusNode(e.target.dataset.node); });
+g.addEventListener('focusout', () => focusNode());
+new ResizeObserver(lines).observe(g);
+
+function draft(state) {
+  const old = '<span>先写最重要的一件事</span><span>再列下周要跟进的事</span>', add = '周报最多五条，没进展的不写';
+  $('#draft').innerHTML = state === 'new'
+    ? `<span class="tag">补充「写作习惯」</span><h3>周报的长度</h3><div class="lines">${old}<ins>${add}</ins></div><footer><button class="soft" data-to="dropped">丢掉</button><button class="primary" data-to="kept">收下</button></footer>`
+    : `<span class="tag">写作习惯</span><h3>${state === 'kept' ? '已收下' : '已丢掉'}</h3><div class="lines">${old}${state === 'kept' ? `<span>${add}</span>` : ''}</div><footer><span>${state === 'kept' ? '在用「写作习惯」的工具，下次就会读到新的一条。' : '原来的记忆没有变化。'}</span><button class="soft" data-to="new">撤销</button></footer>`;
+}
+$('#draft').onclick = e => { const b = e.target.closest('[data-to]'); if (b) { draft(b.dataset.to); $('#draft footer button:last-child').focus({preventScroll: true}); } };
+
+// "Let AI edit" demo: canned replies, one change at a time.
+const BASE = ['先写最重要的一件事', '再列下周要跟进的事', '句子要短'];
+const ASKS = {
+  '第三条说具体点': ['改好了，给“短”定了一个标准，其他没动。', x => x.map(l => l === '句子要短' ? '一句话不超过 30 个字' : l)],
+  '加一条：没进展的不写': ['加在最后了。', x => x.includes('没有进展的事项不写') ? x : [...x, '没有进展的事项不写']],
+};
+let saved = BASE;
+function edit(ask, state) {
+  const next = ask ? ASKS[ask][1](saved) : saved, pending = ask && !state;
+  if (state === 'saved') saved = next;
+  const rows = pending ? [...saved.flatMap((l, i) => l === next[i] ? [`<span>${l}</span>`] : [`<del>${l}</del>`, `<ins>${next[i]}</ins>`]), ...next.slice(saved.length).map(l => `<ins>${l}</ins>`)] : saved.map(l => `<span>${l}</span>`);
+  const left = Object.keys(ASKS).filter(k => ASKS[k][1](saved).join() !== saved.join());
+  $('#change').innerHTML = `<span class="tag">正在编辑</span><h3>写作习惯</h3><div class="lines">${rows.join('')}</div><footer>${pending ? `<button class="soft" data-edit="back">撤回</button><button class="primary" data-edit="saved">保存</button>` : `<span>${state === 'saved' ? '已保存，在用的工具也更新了。' : state === 'back' ? '已撤回，正文没有变化。' : '选一句话试试。'}</span>${saved === BASE ? '' : '<button class="soft" data-edit="reset">重新试试</button>'}`}</footer>`;
+  $('#change').dataset.now = ask || '';
+  $('#chat').innerHTML = (ask ? `<p class="me">${ask}</p><p>${ASKS[ask][0]}</p>` : '<small>说说想怎么改</small>') + (pending ? '' : `<div class="asks">${left.map(k => `<button data-ask="${k}">${k}</button>`).join('')}</div>`);
+}
+$('#chat').onclick = e => { const b = e.target.closest('[data-ask]'); if (b) { edit(b.dataset.ask); $('#change .primary').focus({preventScroll: true}); } };
+$('#change').onclick = e => {
+  const b = e.target.closest('[data-edit]'); if (!b) return;
+  if (b.dataset.edit === 'reset') { saved = BASE; edit(); } else edit($('#change').dataset.now, b.dataset.edit);
+  $('#chat [data-ask], #change footer button')?.focus({preventScroll: true});
+};
+
+const CLONE = 'git clone https://github.com/CrazyGoudanli/TapeData.git ~/TapeData', RUN = 'python3 ~/TapeData/workbench/server.py';
+const GUIDES = {
+  '第一次用': [['拉取程序', CLONE], ['启动工作台，它会自动建好一个空白的个人库', RUN], ['在左侧列表里点亮要用的工具，然后在那个工具里开一个新对话']],
+  '换电脑': [['在旧电脑上，把个人库推送到你自己的私有仓库', 'cd ~/TapeData/library\ngit add -A\ngit commit -m "更新个人库"\ngit push'], ['在新电脑上，先拉程序，再拉个人库', CLONE + '\ngit clone 你的个人库地址 ~/TapeData/library'], ['启动工作台，重新点亮要用的工具', RUN]],
+  '让 AI 代劳': [['把这段话发给能操作本机文件的 AI 工具', '请把 https://github.com/CrazyGoudanli/TapeData.git 克隆到 ~/TapeData。\n先问我有没有个人库：有的话，克隆到 ~/TapeData/library；没有就跳过。\n然后在后台启动 python3 ~/TapeData/workbench/server.py，并告诉我网址。\n已有的目录不要覆盖，先告诉我。'], ['打开它给你的网址，点亮要用的工具']],
+};
+function guide(name) {
+  $('#tabs').innerHTML = Object.keys(GUIDES).map(k => `<button aria-pressed="${k === name}">${k}</button>`).join('');
+  $('#steps').innerHTML = GUIDES[name].map(([text, cmd]) => `<li><span>${text}</span>${cmd ? `<div class="cmd"><pre>${cmd}</pre><button>复制</button></div>` : ''}</li>`).join('');
+}
+$('#tabs').onclick = e => { if (e.target.matches('button')) { guide(e.target.textContent); $('#tabs [aria-pressed=true]').focus({preventScroll: true}); } };
+$('#steps').onclick = async e => {
+  if (!e.target.matches('button')) return;
+  const b = e.target, pre = b.previousElementSibling;
+  try { await navigator.clipboard.writeText(pre.textContent); b.textContent = '已复制'; }
+  catch { getSelection().selectAllChildren(pre); b.textContent = '已选中，请手动复制'; }
+  setTimeout(() => b.textContent = '复制', 1800);
+};
+$('#theme').onclick = () => { const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = t; try { localStorage.setItem('td-site-theme', t); } catch {} };
+render(); edit(); draft('new'); guide('第一次用');
+</script>
+</body>
+</html>

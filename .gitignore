@@ -1,0 +1,30 @@
+# 控制 Git 忽略哪些未跟踪文件。新增本地缓存时在此补充路径，已跟踪的文件不受影响。
+# 本地密钥与敏感文件（绝不提交到 GitHub）
+.env
+.env.*
+*.secret
+*.secret.*
+*.key
+*.pem
+secrets/
+
+# 工作台本地 SQLite 数据库与生成的本地路由索引（留在本机，避免冲突）
+workbench/*.db
+workbench/*.db-*
+workbench/__pycache__/
+workbench/.router/
+workbench/.trash/
+
+# 包含本机数据快照的工作台交互原型
+/workbench/alternatives.html
+
+# 系统与编辑器缓存
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# 个人内容自成一个仓库，不随程序提交
+/library/

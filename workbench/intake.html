@@ -1,0 +1,352 @@
+<script>
+(()=>{
+  const host=document.createElement('div');
+  document.body.append(host);
+  const root=host.attachShadow({mode:'open'});
+  const $=s=>root.querySelector(s);
+  const main=document.getElementById('tdImport');
+  root.innerHTML=`
+    <style>
+      :host{font:14.5px/1.6 var(--sans);color:var(--ink)}
+      *{box-sizing:border-box}
+      dialog{width:min(600px,94vw);max-height:88dvh;border:0;border-radius:14px;background:var(--panel);color:var(--ink);padding:0;box-shadow:var(--shadow);font:inherit}
+      dialog::backdrop{background:#0006}
+      header,footer{display:flex;align-items:center;gap:8px;background:inherit;padding:16px 24px;position:sticky;z-index:1}
+      header{top:0}footer{bottom:0;justify-content:flex-end}
+      h2{font-size:17px;margin:0 auto 0 0}section{padding:4px 24px 8px}
+      button,select,input,textarea{font:inherit;color:inherit;border:0;border-radius:8px;padding:9px 14px;background:var(--off)}
+      header button,footer button,#config button{border-radius:8px;background:var(--off);font-size:14px}
+      input:not([type=checkbox]),textarea,select{width:100%;margin-top:5px}textarea{resize:vertical;min-height:135px}
+      button{cursor:pointer;font-weight:550}button:disabled{opacity:.45;cursor:default}
+      :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+      button.primary{background:var(--solid)!important;color:var(--on-solid);font-weight:600}
+      #folder{width:100%;margin-top:8px}
+      #sources{margin:12px 0}#count{cursor:pointer}
+      #names{white-space:pre-wrap;max-height:140px;overflow:auto}
+      #drop{width:100%;background:var(--memory);color:var(--memory-ink);border-radius:10px;padding:34px 12px;font-size:16px}
+      small,p{display:block;color:var(--mute);font-size:13px;font-weight:400;margin:6px 0;overflow-wrap:anywhere}
+      #drop small{color:inherit;opacity:.8}
+      article{padding:14px 18px 18px;margin:14px 0;background:var(--memory);border-radius:10px}
+      article :is(input:not([type=checkbox]),textarea){background:var(--panel)}
+      label{display:block;margin:8px 0}input[type=checkbox]{accent-color:var(--focus)}
+      #status{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--sub)}#status.error{color:var(--bad)}
+      #veil{position:fixed;inset:14px;pointer-events:none;border:3px dashed var(--memory-ink);background:color-mix(in srgb,var(--memory) 94%,transparent);
+        color:var(--memory-ink);z-index:2147483647;text-align:center;padding-top:42vh;font-size:22px;font-weight:600;border-radius:14px}
+      .pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 12px}.pair label{min-width:0}
+      #config{padding-bottom:16px}#config button{margin:6px 6px 0 0}
+      #summary{overflow-wrap:anywhere;font-size:13.5px;color:var(--sub);margin-bottom:6px}#hint{margin:0 0 6px}
+      [hidden]{display:none!important}
+    </style>
+    <button id="open">↑ 导入文件</button><div hidden id="veil">松开，让 AI 从里面提取记忆</div>
+    <dialog aria-labelledby="title">
+      <header><h2 id="title">导入文件</h2><button id="settings">设置</button><button id="close" aria-label="关闭">✕</button></header>
+      <section>
+        <div id="config" hidden>
+          <label>用哪个 AI<select id="agent"></select></label>
+          <label>模型<select id="model"></select></label>
+          <input id="custom" hidden maxlength="128" aria-label="模型 ID" placeholder="输入模型 ID">
+          <small id="hint"></small>
+          <div class="pair">
+            <label>思考等级<select id="effort"></select></label>
+            <label>详细程度<select id="detail"><option value="brief">精简</option><option value="balanced">均衡</option><option value="detailed">详细</option></select></label>
+            <label>每批最多生成<select id="limit"></select></label>
+            <label>分析超时<select id="timeout"><option value="60">1 分钟</option><option value="180">3 分钟</option><option value="300">5 分钟</option><option value="600">10 分钟</option></select></label>
+          </div>
+          <p>使用本机已登录的命令行工具，可能消耗账户额度。选择仅保存在当前浏览器。</p>
+          <label><input type="checkbox" id="auto"> 以后拖入或选择文件时，直接开始分析</label>
+          <button id="apply" class="primary">保存设置</button><button id="defaults">恢复默认参数</button>
+        </div>
+        <div id="summary"></div>
+        <p id="privacy"></p>
+        <button id="drop">↑ 拖入文件、文件夹或 ZIP，或点击选文件
+          <small>PDF（含文字）、DOCX、Markdown、TXT、CSV、JSON 等文本</small>
+          <small>解压后最多 100 份文档，合计 10 MB、6 万字符</small>
+        </button>
+        <input type="file" multiple hidden id="pick">
+        <button id="folder">选择文件夹（含子目录）</button>
+        <input type="file" webkitdirectory multiple hidden id="directory">
+        <details id="sources" hidden><summary id="count"></summary><p id="names"></p></details>
+        <div role="status" id="status"></div>
+        <div id="drafts"></div>
+      </section>
+      <footer><button id="reset" hidden>清空</button><button id="run" class="primary">开始分析</button><button id="save" class="primary" hidden>保存到记忆</button></footer>
+    </dialog>`;
+  const dialog=$('dialog'), agent=$('#agent'), auto=$('#auto'), config=$('#config');
+  const names={codex:'Codex',pi:'Pi Coding Agent',grok:'Grok Build',claude:'Claude Code'};
+  const key='td-intake-agent';
+  let files=[], omitted=0, busy=false, ready=false, saved=localStorage.getItem(key), undoToken='';
+  const status=(msg,error=false)=>{
+    $('#status').textContent=msg;
+    $('#status').className=error?'error':'';
+  };
+  async function request(route,body){
+    const res=await fetch('/api/intake/'+route,body?{method:'POST',
+      headers:{'Content-Type':'application/json','X-TapeData':'intake'},body:JSON.stringify(body)}:{});
+    const data=await res.json();
+    if(!res.ok)throw Error(data.error);
+    return data;
+  }
+  const defaults={model:'',effort:'',timeout:180,limit:10,detail:'balanced'};
+  const labels={low:'低',medium:'中',high:'高',xhigh:'超高',max:'最大',ultra:'极高',persistent:'持续'};
+  const profileKey=()=>key+'-options-'+agent.value;
+  const model=$('#model'), custom=$('#custom'), effort=$('#effort');
+  const fallback={models:{},efforts:['low','medium','high']};
+  let catalog=fallback, sequence=0;
+  function values(){
+    return {model:model.value==='*'?custom.value.trim():model.value,effort:effort.value,
+      limit:Number($('#limit').value),timeout:Number($('#timeout').value),detail:$('#detail').value};
+  }
+  function levels(selected){
+    custom.hidden=model.value!=='*';
+    const list=catalog.models[values().model]||catalog.efforts;
+    effort.replaceChildren(new Option('跟随模型默认',''));
+    for(const id of list)effort.add(new Option((labels[id]||id)+' · '+id,id));
+    effort.value=list.includes(selected)?selected:'';
+  }
+  function renderModels(current){
+    const ids=Object.keys(catalog.models);
+    model.replaceChildren(new Option('默认',''));
+    for(const id of ids)model.add(new Option(id,id));
+    model.add(new Option('手动输入模型 ID…','*'));
+    model.value=current.model&&!ids.includes(current.model)?'*':current.model;
+    custom.value=model.value==='*'?current.model:'';
+    levels(current.effort);
+  }
+  function restore(params){
+    for(const id of ['limit','detail','timeout'])$('#'+id).value=params[id];
+    renderModels(params);
+    sync();
+  }
+  async function loadProfile(){
+    const ticket=++sequence;
+    catalog=fallback;
+    let params={...defaults};
+    try{Object.assign(params,JSON.parse(localStorage.getItem(profileKey())))}catch{}
+    // Keep the saved choice usable while the CLI model list is loading.
+    if(params.effort&&!catalog.efforts.includes(params.effort)){
+      catalog={models:{},efforts:[...fallback.efforts,params.effort]};
+    }
+    restore(params);
+    $('#hint').textContent=agent.value?'正在读取模型列表…':'请选择 Agent';
+    if(!agent.value)return;
+    const result=await request('models',{agent:agent.value}).catch(()=>fallback);
+    if(ticket!==sequence)return;
+    const current=values(),manual=model.value==='*';
+    catalog=result;
+    if(manual&&!current.model)levels(current.effort);
+    else renderModels(current);
+    $('#hint').textContent=!Object.keys(result.models).length?'未读取到模型列表，可用默认值或手动输入模型 ID。':
+      agent.value==='codex'?'模型和思考等级来自本机 Codex 缓存。':'思考等级为常用选项，兼容性取决于模型和账号。';
+    sync();
+  }
+  model.onchange=()=>{levels(effort.value);sync()};
+  custom.oninput=()=>{levels(effort.value);sync()};
+  effort.onchange=sync;
+  $('#defaults').onclick=()=>restore(defaults);
+  for(let n=1;n<=10;n++)$('#limit').add(new Option(n+' 条',n));
+  function sync(){
+    const opts=values();
+    $('#settings').textContent=config.hidden?'设置':'收起';
+    $('#summary').hidden=!config.hidden;
+    $('#summary').textContent=[names[agent.value],opts.model||'默认模型',opts.effort?'思考 '+opts.effort:'默认思考等级',$('#detail').selectedOptions[0]?.text,opts.limit+' 条以内',opts.timeout/60+' 分钟'].join(' · ');
+    const reviewed=!!$('#drafts').childElementCount;
+    $('#privacy').textContent='文字会交给 '+(names[agent.value]||'所选 AI')+' 处理，可能发送到云端，请不要导入敏感资料。你确认后才会保存，原文件不会留下。';
+    $('#reset').hidden=!files.length;
+    $('#run').hidden=!!undoToken;
+    $('#run').textContent=reviewed?'重新分析':'开始分析';
+    $('#run').disabled=!files.length||!agent.value;
+    $('#save').hidden=!reviewed&&!undoToken;
+    $('#save').textContent=undoToken?'撤销归档':'保存到记忆';
+    $('#folder').hidden=$('#drop').hidden=reviewed||!!undoToken;
+    for(const el of root.querySelectorAll('dialog button,select,input,textarea')){
+      if(el.id!=='run')el.disabled=busy;
+    }
+    if(busy)$('#run').disabled=true;
+    $('#apply').disabled=busy||!agent.value;
+    if(model.value==='*'&&!/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/.test(opts.model)){
+      $('#run').disabled=$('#apply').disabled=true;
+    }
+  }
+  function remember(){
+    if(!agent.value)return;
+    saved=agent.value+(auto.checked?':auto':'');
+    localStorage.setItem(profileKey(),JSON.stringify(values()));
+    localStorage.setItem(key,saved);
+    config.hidden=true;
+    dialog.scrollTop=0;
+    sync();
+  }
+  document.addEventListener('td-rescan',()=>{ready=false});
+  async function open(filesIn=[]){
+    if(busy)return;
+    if(!dialog.open){
+      if(document.querySelector('dialog[open]')){alert('请先关闭当前编辑窗口再导入文件。');return}
+      dialog.showModal();
+    }
+    if(!ready){
+      sync();
+      try{
+        const available=await request('agents');
+        agent.replaceChildren(new Option('请选择已安装的 Agent',''));
+        for(const [id,label] of Object.entries(names)){
+          if(!available[id])continue;
+          const option=new Option(label+(available[id]?'':' · 未安装'),id);
+          option.disabled=!available[id];
+          agent.add(option);
+        }
+        const pref=(saved||'').split(':')[0];
+        agent.value=available[pref]?pref:Object.keys(available).find(k=>available[k])||'';
+        auto.checked=!saved||saved===agent.value+':auto';
+        config.hidden=!!available[pref];
+        ready=true;
+        loadProfile();
+      }catch(e){status(e.message,true);return}
+    }
+    sync();
+    if(filesIn.length)select(filesIn);
+  }
+  function clear(){
+    files=[];undoToken='';
+    $('#sources').hidden=true;
+    $('#names').textContent='';
+    $('#drafts').replaceChildren();
+    status('');sync();
+  }
+  const supported=/\.(md|markdown|txt|csv|tsv|json|jsonl|ya?ml|log|srt|vtt|docx|pdf|zip)$/i;
+  const ignored=name=>name.split('/').some(p=>p.startsWith('.')||['__MACOSX','node_modules','secrets'].includes(p));
+  function add(batch,file,name){
+    if(ignored(name)||!supported.test(name)){batch.skipped++;return}
+    batch.bytes+=file.size;
+    if(batch.list.length>=100||batch.bytes>10485760)throw Error('请分批导入，每批最多 100 个文件、10 MB。');
+    batch.list.push({file,name});
+  }
+  async function walk(entry,batch,prefix=''){
+    if(ignored(entry.name)){batch.skipped++;return}
+    const name=prefix+entry.name;
+    if(entry.isFile){
+      if(!supported.test(name)){batch.skipped++;return}
+      add(batch,await new Promise((ok,fail)=>entry.file(ok,fail)),name);
+    }else if(entry.isDirectory){
+      const reader=entry.createReader();
+      // A directory may arrive in multiple batches, including on Chromium.
+      while(true){
+        const children=await new Promise((ok,fail)=>reader.readEntries(ok,fail));
+        if(!children.length)break;
+        for(const child of children)await walk(child,batch,name+'/');
+      }
+    }
+  }
+  async function select(entries){
+    if(!entries.length||busy)return;
+    if($('#drafts').childElementCount&&!confirm('放弃当前建议并重新导入？'))return;
+    clear();busy=true;sync();status('正在读取文件列表…');
+    const batch={list:[],skipped:0,bytes:0};
+    try{
+      for(const entry of entries){
+        if(entry instanceof File)add(batch,entry,entry.webkitRelativePath||entry.name);
+        else await walk(entry,batch);
+      }
+      if(!batch.list.length)throw Error('未找到支持的文档。压缩包请使用 ZIP 格式。');
+      files=batch.list;
+      omitted=batch.skipped;
+      showSources(files.map(f=>f.name),omitted,'已选择');
+      status('');
+    }catch(e){status(e.message||'无法读取文件夹，请尝试点击选择文件夹。',true);return}
+    finally{busy=false;sync()}
+    const stored=localStorage.getItem(profileKey());
+    if(auto.checked&&saved===agent.value+':auto'&&config.hidden&&(!stored||stored===JSON.stringify(values())))run();
+  }
+  function showSources(paths,skipped,label){
+    $('#sources').hidden=false;
+    $('#count').textContent=label+' '+paths.length+' 个文件'+(skipped?' · 已跳过 '+skipped+' 项':'');
+    $('#names').textContent=paths.join('\n');
+  }
+  function encode({file,name}){
+    return new Promise((resolve,reject)=>{
+      const reader=new FileReader();
+      reader.onerror=()=>reject(Error('无法读取 '+file.name));
+      reader.onload=()=>resolve({name,data:reader.result.split(',')[1]});
+      reader.readAsDataURL(file);
+    });
+  }
+  async function run(){
+    if(busy||$('#run').disabled||!files.length||!agent.value)return;
+    const drafts=$('#drafts');
+    if(drafts.childElementCount&&!confirm('重新分析将替换当前草稿和编辑，继续吗？'))return;
+    remember();busy=true;sync();
+    status(names[agent.value]+' 正在整理，请保持页面打开…');
+    try{
+      const {items,note,sources,skipped}=await request('analyze',{agent:agent.value,options:values(),files:await Promise.all(files.map(encode))});
+      showSources(sources,skipped+omitted,'已分析');
+      drafts.replaceChildren();
+      status((items.length?'请选择需要保留的记忆，可直接修改。':'没有找到适合长期保留的内容。')+' '+note);
+      for(const item of items){
+        const card=document.createElement('article');
+        card.innerHTML=`<label><input type="checkbox" checked> 保存到 memory/</label>
+          <label>文件名（无需 .md）<input name="name" maxlength="80"></label>
+          <label>简介<input name="description"></label><label>正文<textarea name="content"></textarea></label>`;
+        for(const input of card.querySelectorAll('[name]'))input.value=item[input.name];
+        $('#drafts').append(card);
+      }
+    }catch(e){status(e.message,true)}
+    finally{busy=false;sync()}
+  }
+  $('#save').onclick=async()=>{
+    if(busy)return;
+    busy=true;sync();
+    try{
+      if(undoToken){
+        const res=await fetch('/api/undo',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:undoToken})});
+        if(!res.ok)throw Error((await res.json()).error);
+        clear();status('已撤销归档。');return;
+      }
+      const items=Array.from(root.querySelectorAll('article')).filter(c=>c.querySelector('input').checked)
+        .map(c=>Object.fromEntries(Array.from(c.querySelectorAll('[name]'),i=>[i.name,i.value])));
+      const data=await request('save',{items});
+      clear();
+      if(main){
+        dialog.close();
+        await (main.onArchived || done)(data,'已存下 '+items.length+' 条记忆');
+      }else{
+        undoToken=data.undo.token;
+        status('已归档。刷新页面后查看。\n'+data.undo.paths.join('\n'));
+      }
+    }catch(e){status(e.message,true)}
+    finally{busy=false;sync();dialog.scrollTop=0}
+  };
+  $('#open').hidden=!!main;
+  (main||$('#open')).onclick=()=>open();
+  $('#settings').onclick=()=>{config.hidden=!config.hidden;sync();dialog.scrollTop=0};
+  $('#apply').onclick=()=>{
+    if(!agent.value){status('请选择已安装的 Agent。',true);return}
+    remember();
+    status('设置已保存。');
+  };
+  agent.onchange=()=>{auto.checked=!saved||saved===agent.value+':auto';loadProfile()};
+  $('#close').onclick=()=>dialog.close();
+  dialog.oncancel=e=>{if(busy)e.preventDefault()};
+  dialog.onkeydown=e=>e.stopPropagation();
+  $('#reset').onclick=clear;
+  $('#run').onclick=run;
+  $('#drop').onclick=()=>$('#pick').click();
+  $('#folder').onclick=()=>$('#directory').click();
+  $('#directory').onchange=$('#pick').onchange=e=>{select(Array.from(e.target.files));e.target.value=''};
+  const external=e=>e.dataTransfer?.types.includes('Files');
+  window.addEventListener('dragover',e=>{
+    if(!external(e))return;
+    e.preventDefault();
+    $('#veil').hidden=dialog.open;
+  },true);
+  window.addEventListener('dragleave',e=>{if(!e.relatedTarget)$('#veil').hidden=true},true);
+  window.addEventListener('drop',e=>{
+    $('#veil').hidden=true;
+    if(!external(e))return;
+    e.preventDefault();e.stopPropagation();
+    if(busy)return;
+    // Entry handles must be captured before the drop event returns.
+    const entries=Array.from(e.dataTransfer.items||[]).filter(i=>i.kind==='file')
+      .map(i=>i.webkitGetAsEntry?.()||i.getAsFile()).filter(Boolean);
+    open(entries.length?entries:Array.from(e.dataTransfer.files));
+  },true);
+})();
+</script>
