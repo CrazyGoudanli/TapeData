@@ -7,6 +7,7 @@ const store = {get: k => { try { return JSON.parse(localStorage.getItem(k)); } c
 
 const KINDS = {memory: '记忆', skill: '技能', mcp: 'MCP'};
 const FOLDERS = {memory: 'memory', skill: 'skills', mcp: 'mcp'};
+const HEAD = '说明.md';   // stands for the whole project folder: its switches are the folder's switches
 const GLYPHS = {
   claude: '<path d="M12 3.5v17M3.5 12h17M6 6l12 12M18 6 6 18"/>',
   codex: '<path d="m5.5 7.5 4.5 4.5-4.5 4.5M13 17h5.5"/>',
@@ -38,18 +39,24 @@ async function load() {
   agents = data.library.agents.filter(a => a.installed);
   const all = [...data.docs, ...data.skills].map(f => {
     const kind = f.category === 'rule' ? 'memory' : f.category;
-    return {...f, category: kind, tone: f.always ? 'always' : kind, title: titleOf(f)};
+    const [root, folder, leaf] = f.rel_path.split('/'), inside = root === 'projects' ? {folder, head: leaf === HEAD} : {};
+    return {...f, ...inside, category: kind, tone: f.always ? 'always' : kind, title: inside.head ? folder : titleOf(f)};
   }).sort((a, b) => (a.category === 'skill') - (b.category === 'skill') || Boolean(b.always) - Boolean(a.always) || a.title.localeCompare(b.title, 'zh'));
   files = all.filter(f => f.category !== 'mcp');
   mcps = all.filter(f => f.category === 'mcp');
   byRel = Object.fromEntries(all.map(f => [f.rel_path, f]));
+  $('#tdImport').folders = data.projects.filter(p => p.ready).map(p => p.name);
 }
 const use = (f, id) => data.library.assets[f.rel_path]?.agents.find(a => a.agent_id === id);
 const usedBy = f => agents.filter(a => use(f, a.id)?.mounted);
 const canUse = f => { const a = data.library.assets[f.rel_path]; return Boolean(a) && (a.kind !== 'mcp' || a.configurable); };
 const outs = rel => data.links.filter(l => l.from === rel && byRel[l.to]).map(l => byRel[l.to]);
 const ins = rel => data.links.filter(l => l.to === rel && byRel[l.from]).map(l => byRel[l.from]);
-const kindLabel = f => KINDS[f.category] + (f.always ? ' · 每次都带' : '');
+const headOf = f => byRel[`projects/${f.folder}/${HEAD}`];
+const inFolder = name => files.filter(f => f.folder === name && !f.head);
+const readyFolders = () => data.projects.filter(p => p.ready).map(p => p.name);
+const openFolder = (name, on = true) => store.set('td-folders', [...(store.get('td-folders') || []).filter(x => x !== name), ...(on ? [name] : [])]);
+const kindLabel = f => f.folder ? '项目记忆' : KINDS[f.category] + (f.always ? ' · 每次都带' : '');
 const href = f => '#/f/' + encodeURI(f.rel_path);
 const toolButton = (f, a) => {
   const lit = Boolean(use(f, a.id)?.mounted), tip = (lit ? '不再给 ' : '给 ') + a.name + ' 用';
@@ -169,17 +176,29 @@ function renderRack() {
   const box = $('#list'), q = query.trim().toLowerCase(), key = document.activeElement?.dataset?.key;
   const open = route[0] === 'f' ? route.slice(1).join('/') : '', drafts = data.inbox.length;
   const hit = f => !q || [f.title, f.name, f.note, f.preview, f.rel_path].join(' ').toLowerCase().includes(q);
-  const groups = [['每次都带', f => f.always], ['用到再读', f => f.category === 'memory' && !f.always], ['技能', f => f.category === 'skill']]
+  const groups = [['每次都带', f => f.always], ['用到再读', f => f.category === 'memory' && !f.always && !f.folder], ['技能', f => f.category === 'skill']]
     .map(([name, pick]) => [name, files.filter(f => pick(f) && hit(f))]).filter(g => g[1].length);
+  const unfolded = store.get('td-folders') || [];
+  // While searching, a folder shows up for its own name or for anything inside it.
+  const folders = data.projects.map(({name}) => { const head = byRel[`projects/${name}/${HEAD}`], all = inFolder(name), kids = all.filter(hit); return {name, head, all, kids, show: q ? kids.length > 0 : unfolded.includes(name), ok: !q || kids.length || name.toLowerCase().includes(q) || (head && hit(head))}; }).filter(p => p.ok);
+  const row = (f, cls = '') => `<div class="item ${cls}" ${f.rel_path === open ? 'aria-current="true"' : ''}><a href="${esc(href(f))}" data-key="o-${esc(f.rel_path)}" title="${esc(f.note || f.title)}">${esc(f.title)}</a>${f.folder && !f.head ? '' : agents.map(a => jack(f, a)).join('')}</div>`;
+  const section = ([name, list]) => `<h2>${name}</h2>${list.map(f => row(f)).join('')}`;
+  const shelf = q && !folders.length ? '' : `<h2 class="with">项目记忆<button class="plain" id="addFolder" aria-label="新建项目文件夹">新建文件夹</button></h2>
+    ${folders.map(p => `<div class="fold"><button class="caret" data-fold="${esc(p.name)}" data-key="fold-${esc(p.name)}" aria-expanded="${p.show}" aria-label="${p.show ? '收起' : '展开'} ${esc(p.name)}"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>${p.head ? row(p.head, 'folder') : `<div class="item folder"><a href="#/new" data-mend="${esc(p.name)}" title="还没有说明，AI 不知道什么时候用">${esc(p.name)}</a></div>`}</div>
+      ${p.show ? p.kids.map(f => row(f, 'kid')).join('') + (q || p.all.length ? '' : `<p class="none kid">还是空的</p>`) : ''}`).join('')}
+    ${!q && !folders.length ? '<p class="none">做同一类项目时才用的记忆，放在一个文件夹里</p>' : ''}`;
   const ignored = store.get('td-ignored') || [];
   const found = data.library.discovered.skills.filter(d => !ignored.includes(d.kind + ':' + d.id) && (!q || d.name.toLowerCase().includes(q)));
   box.style.setProperty('--n', agents.length);
   box.innerHTML = `${drafts ? `<a class="inbox-bar" href="#/inbox" ${route[0] === 'inbox' ? 'aria-current="page"' : ''}><b>${drafts} 条草稿等你确认</b><span>去看看</span></a>` : ''}
-    ${groups.length && agents.length ? `<div class="item cols"><span></span>${agents.map(a => `<span class="t-${a.id}" title="${esc(a.name)}"><svg viewBox="0 0 24 24" role="img" aria-label="${esc(a.name)}">${GLYPHS[a.id] || ''}</svg></span>`).join('')}</div>` : ''}
-    ${groups.map(([name, list]) => `<h2>${name}</h2>${list.map(f => `<div class="item" ${f.rel_path === open ? 'aria-current="true"' : ''}><a href="${esc(href(f))}" data-key="o-${esc(f.rel_path)}" title="${esc(f.note || f.title)}">${esc(f.title)}</a>${agents.map(a => jack(f, a)).join('')}</div>`).join('')}`).join('')}
+    ${(groups.length || folders.length) && agents.length ? `<div class="item cols"><span></span>${agents.map(a => `<span class="t-${a.id}" title="${esc(a.name)}"><svg viewBox="0 0 24 24" role="img" aria-label="${esc(a.name)}">${GLYPHS[a.id] || ''}</svg></span>`).join('')}</div>` : ''}
+    ${groups.filter(g => g[0] !== '技能').map(section).join('')}${shelf}${groups.filter(g => g[0] === '技能').map(section).join('')}
     ${found.length ? `<h2>在工具里发现的技能</h2>${found.map(d => { const id = esc(d.kind + ':' + d.id); return `<div class="found"><span title="${esc(d.name)}">${esc(d.name)}</span><button class="plain" data-ignore="${id}">忽略</button><button class="plain strong" data-take="${id}">收进来</button></div>`; }).join('')}` : ''}
-    ${q && !groups.length && !found.length ? `<p class="none">没有找到「${esc(query)}」，换个词试试</p>` : ''}`;
+    ${q && !groups.length && !folders.length && !found.length ? `<p class="none">没有找到「${esc(query)}」，换个词试试</p>` : ''}`;
   bindConnect(box); bindTake(box);
+  if ($('#addFolder')) $('#addFolder').onclick = () => createFolder();
+  $$('[data-mend]', box).forEach(b => b.onclick = e => { e.preventDefault(); createFolder(b.dataset.mend); });
+  $$('[data-fold]', box).forEach(b => b.onclick = () => { if (q) return; openFolder(b.dataset.fold, !unfolded.includes(b.dataset.fold)); renderRack(); });
   $$('[data-ignore]', box).forEach(b => b.onclick = () => { store.set('td-ignored', [...ignored, b.dataset.ignore]); renderRack(); });
   if (key) $(`[data-key="${CSS.escape(key)}"]`, box)?.focus({preventScroll: true});
 }
@@ -271,10 +290,13 @@ function markdown(text, rel) {
 }
 
 /* ---------- document ---------- */
+let opened = '';
 async function renderDoc(view, rel) {
   const f = byRel[rel];
   if (!f) { view.innerHTML = '<div class="empty"><b>这份内容不在了</b>可能已被删除或改名</div>'; return; }
   if (files.includes(f)) store.set('td-last', rel);
+  if (f.folder && route.at(-1) !== opened) { openFolder(f.folder); renderRack(); }
+  opened = route.at(-1);
   const hash = location.hash;
   let file, logs;
   try { [file, logs] = await Promise.all([call('/api/file?path=' + encodeURIComponent(f.abs_path)), call('/api/logs?limit=5&target=' + encodeURIComponent(rel))]); }
@@ -282,12 +304,14 @@ async function renderDoc(view, rel) {
   if (location.hash !== hash || editing) return;
   const {heading, lead, body} = splitDoc(file.content, f);
   const to = outs(rel), from = ins(rel), lost = data.missing.filter(m => m.from === rel);
+  const moveTo = f.category !== 'memory' || f.head ? [] : [...(f.folder ? [['/', '通用记忆']] : []), ...readyFolders().filter(n => n !== f.folder).map(n => ['/' + n, n])];
   const relRow = x => `<a class="rel" href="${esc(href(x))}">${esc(x.title)}</a>`;
 
   view.innerHTML = `<div class="doc ${f.tone}">
     <article class="sheet">
       <div class="sheet-head"><h1>${esc(f.title)}</h1><button class="primary" id="edit">编辑</button></div>
       <p class="lead">${inliner(rel)(lead)}</p>
+      ${f.head ? `<div class="inside"><h2>里面的内容<button class="plain strong" id="addInside">新建一份</button></h2>${inFolder(f.folder).map(x => `<a class="row" href="${esc(href(x))}"><span>${esc(x.title)}<small>${esc(x.note)}</small></span></a>`).join('') || '<p class="none">还是空的。可以新建一份，或者打开一份已有的记忆，移到这里。</p>'}</div>` : ''}
       <div class="md">${heading && f.category === 'skill' && heading !== f.title ? `<h2>${esc(heading)}</h2>` : ''}${markdown(body, rel)}</div>
     </article>
     <aside class="side">
@@ -299,7 +323,7 @@ async function renderDoc(view, rel) {
         ${to.length || from.length || lost.length ? '' : '<p class="none">还没有关联。编辑时输入 @ 就能引用其他内容。</p>'}
       </section>
       ${logs.logs.length ? `<section class="box"><h2>最近改动</h2>${logs.logs.map(l => `<p class="log">${esc(l.summary)}<small>${esc(l.created_at.slice(0, 16))} · ${esc(l.action === '工具分发' ? '工具' : l.action)}</small></p>`).join('')}</section>` : ''}
-      <div class="file-actions"><code>${esc(rel)}</code><button class="plain" id="reveal">在访达中显示</button><button class="plain bad" id="remove">删除</button></div>
+      <div class="file-actions"><code>${esc(rel)}</code><button class="plain" id="reveal">在访达中显示</button>${moveTo.length ? `<select class="plain" id="move" aria-label="移到其他位置"><option value="">移到…</option>${moveTo.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('')}</select>` : ''}${f.head ? '<button class="plain" id="rename">改名</button>' : ''}<button class="plain bad" id="remove">${f.head ? '删除文件夹' : '删除'}</button></div>
     </aside></div>`;
 
   $('#edit').onclick = () => startEdit(f, file);
@@ -308,19 +332,48 @@ async function renderDoc(view, rel) {
   $('#remove').onclick = async () => {
     try {
       const res = await call('/api/file/delete', {rel_path: rel});
-      await load(); go('#/');
-      undoable(`已删除「${f.title}」`, res.undo);
+      const n = f.head ? inFolder(f.folder).length : 0, up = f.folder && !f.head && headOf(f);
+      await load(); go(up ? href(up) : '#/');
+      undoable(`已删除「${f.title}」${n ? `和里面的 ${n} 份内容` : ''}`, res.undo);
     } catch (e) { fail(e); }
+  };
+  const moved = async (url, body, text) => {
+    try { const res = await call(url, body); await load(); go(href(byRel[res.rel_path])); undoable(text, res.undo); return true; } catch (e) { fail(e); }
+  };
+  if ($('#move')) $('#move').onchange = async e => {
+    const to = e.target.value.slice(1);
+    if (!await moved('/api/file/move', {rel_path: rel, folder: to}, `已移到${to ? `「${to}」` : '通用记忆'}`)) e.target.value = '';
+  };
+  if ($('#addInside')) $('#addInside').onclick = () => { newForm = {...blank(), folder: f.folder}; go('#/new'); };
+  if ($('#rename')) $('#rename').onclick = () => {
+    const box = document.createElement('form');
+    box.className = 'rename';
+    box.innerHTML = `<input class="title" required maxlength="80" autocomplete="off" aria-label="文件夹名称" value="${esc(f.folder)}"><button type="button" class="soft">取消</button><button class="primary">改名</button>`;
+    $('.sheet-head').replaceChildren(box);
+    const input = $('input', box), name = f.folder;
+    input.focus(); input.select();
+    input.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); render(); } };
+    $('.soft', box).onclick = () => render();
+    box.onsubmit = async e => {
+      e.preventDefault();
+      const to = input.value.trim(), shown = (store.get('td-folders') || []).includes(name);
+      if (to === name) return render();
+      if (await moved('/api/project/rename', {folder: name, name: to}, `已改名为「${to}」`) && shown) { openFolder(name, false); openFolder(to); renderRack(); }
+    };
   };
   bindWho(f);
 }
 function whoBox(f) {
   const asset = data.library.assets[f.rel_path];
   if (!asset) return '';
+  if (f.folder && !f.head) {
+    const users = usedBy(f);
+    return `<h2>给谁用</h2><p class="none">跟着文件夹走，${users.length ? users.map(a => esc(a.name)).join('、') + ' 做这类项目时能用到。' : '现在还没有给任何工具用。'}</p>${headOf(f) ? `<a class="rel" href="${esc(href(headOf(f)))}">打开「${esc(f.folder)}」</a>` : ''}`;
+  }
   if (!canUse(f)) return `<h2>给谁用</h2><p class="none">${esc(asset.error || '正文里还没有 JSON 配置，补上后才能给工具用。')}</p>`;
   const all = agents.length > 1 && usedBy(f).length < agents.length;
   const need = (asset.required_vars || []).filter(v => !v.is_set);
-  const via = a => f.category === 'memory' && ins(f.rel_path).find(x => use(x, a.id)?.mounted);
+  const via = a => f.category === 'memory' && !f.head && ins(f.rel_path).find(x => use(x, a.id)?.mounted);
   return `<h2>给谁用${all ? '<button class="plain" id="allOn">全部</button>' : ''}</h2>
     ${need.length ? `<p class="none">还缺密钥 ${need.map(v => esc(v.name)).join('、')}，<a href="#/settings" style="text-decoration:underline">去填写</a></p>` : ''}
     ${agents.map(a => {
@@ -328,7 +381,7 @@ function whoBox(f) {
       const note = u.mounted && !u.in_sync ? '工具里的配置和这里不同' : /冲突/.test(u.status) ? '工具里已有同名技能' : by ? `已能通过「${by.title}」读到` : '';
       return `<button class="row" role="switch" data-key="w-${a.id}" data-who="${a.id}" aria-checked="${u.mounted}"><svg class="mark t-${a.id}" viewBox="0 0 24 24">${GLYPHS[a.id] || ''}</svg><span>${esc(a.name)}${note ? `<small>${esc(note)}</small>` : ''}</span><span class="jack t-${a.id}"></span></button>`;
     }).join('') || '<p class="none">没有检测到 AI 工具</p>'}
-    ${f.category === 'memory' ? `<h3>AI 怎么读</h3><div class="seg"><button data-load="" aria-pressed="${!f.always}">用到再读</button><button data-load="1" aria-pressed="${Boolean(f.always)}">每次都带</button></div>` : ''}
+    ${f.head ? '<p class="none" style="margin-top:12px">打开后，AI 平时只知道有这个文件夹，做这类项目时才去读里面的内容。</p>' : f.category === 'memory' ? `<h3>AI 怎么读</h3><div class="seg"><button data-load="" aria-pressed="${!f.always}">用到再读</button><button data-load="1" aria-pressed="${Boolean(f.always)}">每次都带</button></div>` : ''}
     ${f.category === 'skill' && data.library.router.enabled ? `<div class="seg"><button data-mode="direct" aria-pressed="${asset.route_mode === 'direct'}">一直带着</button><button data-mode="routed" aria-pressed="${asset.route_mode !== 'direct'}">用到再读</button></div>` : ''}`;
 }
 function bindWho(f) {
@@ -505,22 +558,25 @@ function mentions(ta, where) {
 }
 
 /* ---------- create ---------- */
-const blank = (kind = 'memory') => ({kind, always: false, name: '', description: '', content: '', give: []});
+const blank = (kind = 'memory') => ({kind, folder: '', always: false, name: '', description: '', content: '', give: []});
 let newForm = blank();
 function renderNew(view, panel) {
   const f = newForm;
   editing = {dirty: Boolean(f.content || f.name)};
-  const why = {memory: '你的偏好、背景、经验和要求', skill: '一套可以反复使用的做事步骤', mcp: '外部工具的连接配置'};
+  if (f.folder && !readyFolders().includes(f.folder)) f.folder = '';
+  const project = f.kind === 'project', places = readyFolders();
+  const why = {project: '做同一类项目时共用的记忆，放在一个文件夹里。平时的对话不会读到。', memory: '你的偏好、背景、经验和要求', skill: '一套可以反复使用的做事步骤', mcp: '外部工具的连接配置'};
   view.innerHTML = `<div class="doc editing"><form class="write ${f.always && f.kind === 'memory' ? 'always' : f.kind}">
     <div class="sheet">
-      <div class="kinds">${(f.kind === 'mcp' ? ['mcp'] : ['memory', 'skill']).map(k => `<button type="button" class="${k}" data-k="${k}" aria-pressed="${f.kind === k}">${KINDS[k]}</button>`).join('')}</div>
+      <div class="kinds">${project ? '<h2>新建项目文件夹</h2>' : (f.kind === 'mcp' ? ['mcp'] : ['memory', 'skill']).map(k => `<button type="button" class="${k}" data-k="${k}" aria-pressed="${f.kind === k}">${KINDS[k]}</button>`).join('')}</div>
       <p class="lead" style="margin-bottom:10px;font-size:14px">${why[f.kind]}</p>
-      ${f.kind === 'memory' ? `<div class="seg" style="width:fit-content;margin:0 0 14px"><button type="button" data-load="" aria-pressed="${!f.always}">用到再读</button><button type="button" data-load="1" aria-pressed="${f.always}">每次都带</button></div>` : ''}
-      <input class="title" name="name" required maxlength="80" autocomplete="off" aria-label="名称" placeholder="${f.kind === 'skill' ? '名称，如 weekly-report' : '名称'}" ${f.kind === 'skill' ? 'pattern="[a-z0-9]+(-[a-z0-9]+)*" title="小写英文或数字，单词间用短横线"' : ''}>
-      <input class="desc" name="description" required autocomplete="off" aria-label="简介" placeholder="${f.kind === 'skill' ? '什么时候该用它？AI 靠这句话判断' : '什么情况下该读它？AI 靠这句话判断'}">
-      <textarea class="editor" name="content" required aria-label="正文" placeholder="正文，输入 @ 引用其他内容"></textarea>
+      ${f.kind === 'memory' && places.length ? `<label class="place">存到<select id="place"><option value="">通用记忆</option>${places.map(n => `<option ${n === f.folder ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>` : ''}
+      ${f.kind === 'memory' && !f.folder ? `<div class="seg" style="width:fit-content;margin:0 0 14px"><button type="button" data-load="" aria-pressed="${!f.always}">用到再读</button><button type="button" data-load="1" aria-pressed="${f.always}">每次都带</button></div>` : ''}
+      <input class="title" name="name" required maxlength="80" autocomplete="off" aria-label="名称" placeholder="${f.kind === 'skill' ? '名称，如 weekly-report' : project ? '文件夹名称，如 课程课件' : '名称'}" ${f.kind === 'skill' ? 'pattern="[a-z0-9]+(-[a-z0-9]+)*" title="小写英文或数字，单词间用短横线"' : ''}>
+      <input class="desc" name="description" required autocomplete="off" aria-label="简介" placeholder="${f.kind === 'skill' ? '什么时候该用它？AI 靠这句话判断' : project ? '做什么项目时用？写上项目名，AI 判断得更准' : '什么情况下该读它？AI 靠这句话判断'}">
+      <textarea class="editor" name="content" ${project ? '' : 'required'} aria-label="正文" placeholder="${project ? '这类项目共同的背景和约定，可以先空着' : '正文，输入 @ 引用其他内容'}"></textarea>
     </div>
-    <div class="edit-bar">${f.kind !== 'mcp' && agents.length ? giveRow('给谁用', f.give) : '<span></span>'}${f.kind === 'mcp' ? '<button type="button" class="soft" id="tpl">插入配置模板</button>' : ''}<button type="button" class="soft to-ai" id="toAI">让 AI 写</button><button type="button" class="soft" id="cancel">取消</button><button class="primary" id="create">创建</button></div>
+    <div class="edit-bar">${f.kind !== 'mcp' && !f.folder && agents.length ? giveRow('给谁用', f.give) : '<span></span>'}${f.kind === 'mcp' ? '<button type="button" class="soft" id="tpl">插入配置模板</button>' : ''}<button type="button" class="soft to-ai" id="toAI">让 AI 写</button><button type="button" class="soft" id="cancel">取消</button><button class="primary" id="create">创建</button></div>
   </form><aside class="side"></aside></div>`;
   const form = $('form.write');
   for (const k of ['name', 'description', 'content']) {
@@ -531,12 +587,14 @@ function renderNew(view, panel) {
     title: '让 AI 帮我写',
     hello: '说说你的想法，它会把草稿填到左边，你可以接着改。',
     hints: ['先问我几个问题，再帮我写'],
-    context: () => ({form: {kind: newForm.kind === 'memory' && newForm.always ? 'rule' : newForm.kind, name: newForm.name, description: newForm.description, content: newForm.content}}),
+    context: () => ({form: {...(newForm.kind === 'project' && {用途: '项目文件夹的说明。name 是这类项目的名称，description 写做什么项目时用，content 写这类项目共同的背景和约定'}), ...(newForm.folder && {用途: `只在「${newForm.folder}」这类项目里用的记忆`}), kind: newForm.kind === 'project' ? 'memory' : newForm.kind === 'memory' && newForm.always ? 'rule' : newForm.kind, name: newForm.name, description: newForm.description, content: newForm.content}}),
     lock: on => $$('form.write :is(input,textarea,button)').forEach(x => { if (x.id !== 'cancel' && x.id !== 'toAI') x.disabled = on; }),
     apply: ({draft}) => {
       if (!draft) return;
       const before = {...newForm}, put = x => { newForm = {...newForm, ...x}; renderNew(view, talk); };
-      put({name: draft.name, description: draft.description, content: draft.content, always: draft.kind === 'rule', kind: draft.kind === 'rule' ? 'memory' : draft.kind});
+      const text = {name: draft.name, description: draft.description, content: draft.content};
+      if (newForm.kind === 'project' || newForm.folder) put(text);
+      else put({...text, always: draft.kind === 'rule', kind: draft.kind === 'rule' ? 'memory' : draft.kind});
       return () => put({...before, give: newForm.give});
     },
     see: () => $('form.write').scrollIntoView(),
@@ -545,8 +603,9 @@ function renderNew(view, panel) {
   $('#toAI').onclick = () => talk.focus();
   const ta = form.elements.content;
   ta.addEventListener('input', () => fit(ta)); fit(ta);
-  mentions(ta, () => `${FOLDERS[f.kind]}/${f.name || 'x'}${f.kind === 'skill' ? '/SKILL.md' : '.md'}`);
-  $$('[data-k]').forEach(b => b.onclick = () => { f.kind = b.dataset.k; renderNew(view, talk); });
+  if ($('#place')) $('#place').onchange = e => { f.folder = e.target.value; renderNew(view, talk); };
+  mentions(ta, () => project ? `projects/${f.name || 'x'}/${HEAD}` : `${f.folder ? 'projects/' + f.folder : FOLDERS[f.kind]}/${f.name || 'x'}${f.kind === 'skill' ? '/SKILL.md' : '.md'}`);
+  $$('[data-k]').forEach(b => b.onclick = () => { f.kind = b.dataset.k; if (f.kind !== 'memory') f.folder = ''; renderNew(view, talk); });
   bindGive(view, f.give);
   $$('[data-load]').forEach(b => b.onclick = () => { f.always = Boolean(b.dataset.load); renderNew(view, talk); });
   if ($('#tpl')) $('#tpl').onclick = () => insertTemplate(ta, f.name);
@@ -560,7 +619,7 @@ function renderNew(view, panel) {
       const res = await call('/api/create', {...body, version: plan.version});
       newForm = blank(); editing = null;
       let problem = '';
-      if (give.length && f.kind !== 'mcp') {
+      if (give.length && !f.folder && f.kind !== 'mcp') {
         try { problem = (await call('/api/library/toggle', {rel_path: res.rel_path, agents: give, enable: true})).warnings.join('；'); } catch (err) { problem = '已创建，但没能给工具用：' + err.message; }
       }
       await load(); go(href(byRel[res.rel_path]));
@@ -594,6 +653,7 @@ function renderInbox(view) {
       return `<section class="sheet ${d.action === 'new' ? (d.always ? 'always' : d.kind) : at?.tone || ''}" data-i="${i}">
         <div class="card-top"><span class="tag">${d.action === 'new' ? '新' + KINDS[d.kind] : d.action === 'update' ? '补充「' + name + '」' : '改写「' + name + '」'}</span><small>${d.from ? esc(d.from) + ' · ' : ''}${esc(d.created_at)}</small></div>
         ${d.action === 'new' ? `<input class="title" name="title" maxlength="80" aria-label="名称" value="${esc(d.title)}"><input class="desc" name="note" aria-label="什么时候该读它" placeholder="什么情况下该读它？AI 靠这句话判断" value="${esc(d.note)}">`
+            + (d.kind === 'memory' && readyFolders().length ? `<label class="place">存到<select name="folder"><option value="">通用记忆</option>${readyFolders().map(n => `<option ${n === d.folder ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>` : '')
           : `<h2>${esc(d.title)}</h2>${d.note ? `<p class="lead">${esc(d.note)}</p>` : ''}`}
         ${d.action === 'replace' && d.before ? `<div class="diff">${diff(d.before, d.content)}</div>` : `<textarea class="editor" name="content" aria-label="正文">${esc(d.content)}</textarea>`}
         ${d.problem ? `<p class="none" style="color:var(--bad)">${esc(d.problem)}</p>` : ''}
@@ -604,6 +664,8 @@ function renderInbox(view) {
     // A new memory usually belongs wherever the others are already used.
     if (d.action === 'new') for (const b of $$('[data-give]', el)) if (files.some(f => use(f, b.dataset.give)?.mounted)) { give.push(b.dataset.give); b.classList.add('on'); b.setAttribute('aria-checked', true); }
     bindGive(el, give);
+    const place = $('[name=folder]', el), row = $('.give', el);
+    if (place && row) (place.onchange = () => { row.style.visibility = place.value ? 'hidden' : ''; })();
     $$('input,textarea', el).forEach(x => { x.oninput = () => { editing = {dirty: true}; if (x.tagName === 'TEXTAREA') fit(x); }; if (x.tagName === 'TEXTAREA') fit(x); });
     const done = async () => { editing = null; await load(); render(); };
     $('[data-drop]', el).onclick = async () => {
@@ -613,11 +675,11 @@ function renderInbox(view) {
     $('[data-accept]', el).onclick = async () => {
       busy(true);
       const body = {id: d.id, sha256: d.sha256};
-      for (const k of ['title', 'note', 'content']) if ($(`[name=${k}]`, el)) body[k] = $(`[name=${k}]`, el).value;
+      for (const k of ['title', 'note', 'content', 'folder']) if ($(`[name=${k}]`, el)) body[k] = $(`[name=${k}]`, el).value;
       try {
         const res = await call('/api/inbox/accept', body);
         let problem = '';
-        if (give.length) try { problem = (await call('/api/library/toggle', {rel_path: res.rel_path, agents: give, enable: true})).warnings.join('；'); } catch (e) { problem = '已收下，但没能给工具用：' + e.message; }
+        if (give.length && !body.folder) try { problem = (await call('/api/library/toggle', {rel_path: res.rel_path, agents: give, enable: true})).warnings.join('；'); } catch (e) { problem = '已收下，但没能给工具用：' + e.message; }
         await done();
         problem ? toast(problem, {err: true}) : undoable(`已收下「${body.title || d.title}」`, res.undo);
       } catch (e) { fail(e); busy(false); }
@@ -627,19 +689,21 @@ function renderInbox(view) {
 
 /* ---------- graph ---------- */
 function renderGraph(view) {
+  // A project folder is one node; what its contents refer to counts as the folder's.
+  const shown = files.filter(f => !f.folder || f.head), spot = rel => byRel[rel]?.folder ? headOf(byRel[rel])?.rel_path : rel;
   const saved = store.get('td-graph-pos') || {}, pos = {}, edges = [];
-  const columns = [f => f.category === 'memory' && !f.always, f => f.always, f => f.category === 'skill'].map(pick => files.filter(pick)).filter(c => c.length);
+  const columns = [f => f.category === 'memory' && !f.always, f => f.always, f => f.category === 'skill'].map(pick => shown.filter(pick)).filter(c => c.length);
   const tall = Math.max(agents.length * 92, ...columns.map(c => c.length * 116));
   columns.forEach((c, x) => c.forEach((f, y) => { pos[f.rel_path] = [x * 300, (tall - c.length * 116) / 2 + y * 116]; }));
   agents.forEach((a, y) => { pos['@' + a.id] = [columns.length * 300 + 40, (tall - agents.length * 92) / 2 + y * 92]; });
   for (const id in pos) if (saved[id]) pos[id] = saved[id];
-  for (const l of data.links) if (pos[l.from] && pos[l.to]) edges.push({a: l.from, b: l.to});
-  for (const f of files) for (const a of usedBy(f)) edges.push({a: f.rel_path, b: '@' + a.id, tool: a.id});
+  for (const l of data.links) { const a = spot(l.from), b = spot(l.to); if (a !== b && pos[a] && pos[b] && !edges.some(e => e.a === a && e.b === b)) edges.push({a, b}); }
+  for (const f of shown) for (const a of usedBy(f)) edges.push({a: f.rel_path, b: '@' + a.id, tool: a.id});
 
   view.innerHTML = `<div class="graph"><div class="world"><svg width="1" height="1"><defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1 1 8 5 1 9" stroke="context-stroke" stroke-width="1.8"/></marker></defs>
       ${edges.map(e => `<path class="edge ${e.tool ? 'use t-' + e.tool : ''}" ${e.tool ? '' : 'marker-end="url(#arrow)"'}/>`).join('')}</svg>
-      ${files.map(f => `<div class="node ${f.tone}" data-id="${esc(f.rel_path)}" tabindex="0" role="link"><small>${kindLabel(f)}</small><b>${esc(f.title)}</b></div>`).join('')}
-      ${agents.map(a => { const n = files.filter(f => use(f, a.id)?.mounted).length; return `<div class="node agent" data-id="@${a.id}" tabindex="0" role="link">${icon(a.id, n)}<span><b>${esc(a.name)}</b><small>${n ? '在用 ' + n + ' 项' : '还没用到内容'}</small></span></div>`; }).join('')}
+      ${shown.map(f => `<div class="node ${f.tone}" data-id="${esc(f.rel_path)}" tabindex="0" role="link"><small>${kindLabel(f)}${f.head ? ` · ${inFolder(f.folder).length} 份` : ''}</small><b>${esc(f.title)}</b></div>`).join('')}
+      ${agents.map(a => { const n = shown.filter(f => use(f, a.id)?.mounted).length; return `<div class="node agent" data-id="@${a.id}" tabindex="0" role="link">${icon(a.id, n)}<span><b>${esc(a.name)}</b><small>${n ? '在用 ' + n + ' 项' : '还没用到内容'}</small></span></div>`; }).join('')}
     </div></div>
     <div class="graph-tools"><button data-zoom="-1" aria-label="缩小">−</button><button data-zoom="1" aria-label="放大">＋</button><button id="tidy">重新排列</button><span class="legend"><i></i>引用<i class="use"></i>在用</span></div>`;
   const area = $('.graph'), world = $('.world'), nodes = Object.fromEntries($$('.node', area).map(n => [n.dataset.id, n])), paths = $$('.edge', area);
@@ -676,7 +740,7 @@ function renderGraph(view) {
   const zoom = (k, x = area.clientWidth / 2, y = area.clientHeight / 2) => { const z = Math.min(2, Math.max(.25, cam.z * k)); cam.x = x - (x - cam.x) * z / cam.z; cam.y = y - (y - cam.y) * z / cam.z; cam.z = z; move(); };
   const open = id => { if (id[0] === '@') light(pinned = id); else go(href(byRel[id])); };
   place(); center();
-  const first = store.get('td-graph-focus'); localStorage.removeItem('td-graph-focus');
+  const first = spot(store.get('td-graph-focus')); localStorage.removeItem('td-graph-focus');
   if (nodes[first]) light(pinned = first);
 
   let held = null;
@@ -769,10 +833,11 @@ const menu = $('#newMenu'), newBtn = $('#newBtn');
 const showMenu = on => { menu.hidden = !on; newBtn.setAttribute('aria-expanded', on); };
 newBtn.onclick = e => { e.stopPropagation(); showMenu(menu.hidden); if (!menu.hidden) $('button', menu).focus({focusVisible: false}); };
 document.addEventListener('click', () => showMenu(false));
+const createFolder = (name = '') => { if (!guard()) return; editing = null; newForm = {...blank('project'), name, give: agents.filter(a => files.some(f => f.category === 'memory' && use(f, a.id)?.mounted)).map(a => a.id)}; go('#/new'); };
 const create = ai => { if (!guard()) return; editing = null; newForm = {...blank(), ...(ai && {ai})}; go('#/new'); };
 $('#newAI').onclick = () => create(true);
 $('#newManual').onclick = () => create();
-$('#tdImport').onArchived = async (res, message) => { query = search.value = ''; await load(); if (!editing) go('#/'); undoable(message, res.undo); };
+$('#tdImport').onArchived = async (res, message) => { query = search.value = ''; await load(); if (!editing) go(/^skills/.test(res.rel_path) ? href(byRel[res.rel_path]) : '#/'); undoable(message, res.undo); };
 const search = $('#search');
 search.oninput = () => { query = search.value; renderRack(); };
 search.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) $('#list .item a')?.click(); else if (e.key === 'Escape' && query) { e.stopPropagation(); query = search.value = ''; renderRack(); } };

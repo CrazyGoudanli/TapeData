@@ -2,6 +2,7 @@ import base64
 import io
 import json
 import os
+import subprocess
 import tempfile
 import time
 import unittest
@@ -11,6 +12,7 @@ from unittest.mock import patch
 
 import intake
 import library_engine
+import repo_skills
 import server
 
 
@@ -240,6 +242,115 @@ class LibraryTests(unittest.TestCase):
                 server.draft_changes(item, {})
         with self.assertRaises(ValueError):
             server.take_draft("a.md", "过期的校验值")
+
+    def project(self):
+        for body in ({"kind": "project", "name": "课程", "description": "做课程时"},
+                     {"kind": "memory", "folder": "课程", "name": "规范", "description": "做课件时", "content": "- 细则\n- 见 [@写作](../../memory/写作.md)"}):
+            server.apply_batch(server.creation_plan(body)[1])
+        self.write("memory/代码.md", "# 代码\n\n> 写代码时\n\n[@规范](../projects/课程/规范.md)，另见 `projects/课程/规范.md`\n")
+
+    def test_project_folder(self):
+        self.project()
+        head, child = "projects/课程/说明.md", "projects/课程/规范.md"
+        server.set_mounts(head, ["codex"], True)
+        text = self.read(self.config)
+        self.assertIn(f"- 课程：做课程时 `{self.lib}/{head}`", text)
+        self.assertNotIn("规范", text)
+        self.assertIn("project: 文件夹名", text)
+        self.assertEqual(server.mounted_agents(head), ["codex"])
+        with self.assertRaises(ValueError):
+            server.set_mounts(child, ["codex"], True)
+        for folder in ("不存在", "../memory"):
+            with self.assertRaises(ValueError):
+                server.creation_plan({"kind": "memory", "folder": folder, "name": "a", "description": "b", "content": "c"})
+        self.write(child, library_engine.with_front_matter(self.read(child), "load", "always"))
+        self.assertFalse(library_engine.is_always(child, self.read(child)))
+        item = server.trash_asset(head)
+        self.assertFalse((self.lib / "projects/课程").exists())
+        self.assertEqual(self.read(self.config), "原有配置\n")
+        server.restore_trash(item)
+        self.assertTrue((self.lib / child).is_file())
+        self.assertEqual(server.mounted_agents(head), ["codex"])
+
+    def test_project_rename(self):
+        self.project()
+        server.set_mounts("projects/课程/说明.md", ["codex"], True)
+        before, config = {p: self.read(p) for p in ("memory/代码.md", "projects/课程/说明.md", "projects/课程/规范.md")}, self.read(self.config)
+        moves = {f"projects/课程/{n}.md": f"projects/课 件/{n}.md" for n in ("说明", "规范")}
+        change = server.move_assets(moves, self.lib / "projects/课程", self.lib / "projects/课 件", "改名")
+        self.assertIn("(<../projects/课 件/规范.md>)，另见 `projects/课 件/规范.md`", self.read("memory/代码.md"))
+        self.assertIn("# 课 件\n", self.read("projects/课 件/说明.md"))
+        self.assertIn("projects/课 件/说明.md`", self.read(self.config))
+        self.assertNotIn("课程/", self.read(self.config))
+        docs, skills = server.collect_personal_files()
+        self.assertEqual(server.reference_index(docs + skills)[1], [])
+        server.undo_move(change)
+        self.assertEqual({p: self.read(p) for p in before}, before)
+        self.assertEqual(self.read(self.config), config)
+        self.assertFalse((self.lib / "projects/课 件").exists())
+
+    def test_move_memory(self):
+        self.project()
+        server.set_mounts("memory/写作.md", ["codex"], True)
+        config, rule = self.read(self.config), self.read("rules/core.md")
+        change = server.move_assets({"memory/写作.md": "projects/课程/写作.md"}, self.lib / "memory/写作.md", self.lib / "projects/课程/写作.md", "移动")
+        self.assertEqual(self.read(self.config), "原有配置\n")
+        self.assertIn("(../projects/课程/写作.md)", self.read("rules/core.md"))
+        self.assertIn("[@写作](写作.md)", self.read("projects/课程/规范.md"))
+        server.undo_move(change)
+        self.assertEqual((self.read(self.config), self.read("rules/core.md")), (config, rule))
+        server.set_mounts("projects/课程/说明.md", ["cursor"], True)
+        server.move_assets({"projects/课程/规范.md": "memory/规范.md"}, self.lib / "projects/课程/规范.md", self.lib / "memory/规范.md", "移动")
+        self.assertEqual(server.mounted_agents("memory/规范.md"), ["cursor"])
+        self.assertIn("[@写作](写作.md)", self.read("memory/规范.md"))
+        self.write("projects/课程/代码.md", "x")
+        with self.assertRaises(ValueError):
+            server.move_assets({"memory/代码.md": "projects/课程/代码.md"}, self.lib / "memory/代码.md", self.lib / "projects/课程/代码.md", "移动")
+
+    def test_repo_skills(self):
+        repo = Path(self.tmp.name).resolve() / "repo"
+        git = lambda *a: subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True, capture_output=True)
+        skill = "---\nname: %s\ndescription: 说明\n---\n\n%s\n"
+        for path, text in {"skills/One Skill/SKILL.md": skill % ("one", "Bearer YOUR_TOKEN"), "skills/One Skill/scripts/a.sh": "echo",
+                           ".claude/skills/one/SKILL.md": skill % ("one", "Bearer YOUR_TOKEN"), "skills/demo/SKILL.md": skill % ("demo", "x"),
+                           "bad/SKILL.md": skill % ("bad", "ghp_" + "a" * 30), "other/big.txt": "无关"}.items():
+            self.write(repo / path, text)
+        (repo / "skills/One Skill/link").symlink_to("/etc/passwd")
+        git("init", "-q", "-b", "main"); git("add", "-A"); git("commit", "-qm", "x"); git("branch", "feat/x")
+        check = lambda t: server.check_secrets(t.replace("Bearer YOUR_TOKEN", "")) and "密钥"
+        pull = lambda tail: repo_skills.fetch("x", {"demo"}, server.parse_skill_frontmatter, check)
+        with patch.dict(repo_skills.ENV, {"GIT_ALLOW_PROTOCOL": "file"}):
+            with patch("repo_skills.parse_url", return_value=("file://" + str(repo), [])):
+                temp, url, found = pull([])
+            with patch("repo_skills.parse_url", return_value=("file://" + str(repo), ["feat", "x", "skills", "demo"])):
+                self.assertEqual([s["id"] for s in pull([])[2]], ["demo"])
+            with patch("repo_skills.parse_url", return_value=("file://" + str(repo), ["main", "other"])), self.assertRaises(ValueError):
+                pull([])
+        by = {s["id"]: s for s in found}
+        self.assertEqual(sorted(by), ["bad", "demo", "one"])
+        self.assertTrue(by["bad"]["problem"] and by["demo"]["problem"] and not by["one"]["problem"])
+        self.assertEqual((by["one"]["files"], by["one"]["scripts"]), (["SKILL.md", "scripts/a.sh"], ["scripts/a.sh"]))
+        history = []
+        fetched = {"temp": temp, "url": url, "skills": by}
+        with self.assertRaises(ValueError):
+            server.add_repo_skills(fetched, ["one", "demo"], history.append)
+        self.assertFalse((self.lib / "skills/one").exists())
+        server.add_repo_skills(fetched, ["one"], history.append)
+        self.assertEqual(self.read("skills/one/scripts/a.sh"), "echo")
+        self.assertEqual(server.mounted_agents("skills/one/SKILL.md"), [])
+        self.assertEqual(history[0]["added"], ["skills/one/SKILL.md"])
+
+    def test_repo_urls(self):
+        home = "https://github.com/a/b"
+        for text, want in {"a/b": (home, []), "github.com/a/b.git": (home + ".git", []), home + "/tree/main/skills/x?tab=1": (home, ["main", "skills", "x"]),
+                           home + "/issues": (home, []), home + "/blob/main/SKILL.md": (home, ["main", "SKILL.md"]),
+                           "https://raw.githubusercontent.com/a/b/main/s/SKILL.md": (home, ["main", "s", "SKILL.md"]),
+                           "https://gitlab.com/g/h/r/-/tree/main/s": ("https://gitlab.com/g/h/r", ["main", "s"])}.items():
+            self.assertEqual(repo_skills.parse_url(text), want)
+        for text in ("", "http://github.com/a/b", "https://github.com/a", "file:///etc", "ext::sh -c x", "--upload-pack=x/y", "https://u:p@github.com/a/b", "https://github.com/a/../b"):
+            with self.assertRaises(ValueError):
+                repo_skills.parse_url(text)
+
 
 if __name__ == "__main__":
     unittest.main()

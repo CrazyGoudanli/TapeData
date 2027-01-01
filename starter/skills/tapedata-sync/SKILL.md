@@ -13,7 +13,7 @@ description: 用户要求复盘当前对话、保存经验，或想把某个做�
 先列出候选，每条一句话，让我选要哪些。
 
 ## 2. 写草稿
-先看 `~/TapeData/library/memory/` 里有没有相近的内容，有就补充，不要新建重复的。
+先看 `~/TapeData/library/memory/` 和 `~/TapeData/library/projects/` 里有没有相近的内容，有就补充，不要新建重复的。
 
 每个主题在 `~/TapeData/library/inbox/` 写一个 `.md` 文件：
 
@@ -27,6 +27,7 @@ from: 你的名称
 ```
 
 按需要加一行：
+- `project: 文件夹名`：只对某一类项目有用，收进 `projects/` 下已有的文件夹。
 - `update: memory/文件名.md`：补充已有记忆，正文只写新增部分。
 - `replace: memory/文件名.md`：改写已有记忆，正文写完整的新内容。
 - `type: skill`：做成技能，title 用小写英文和短横线，正文写步骤。

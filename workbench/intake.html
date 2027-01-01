@@ -34,13 +34,20 @@
         color:var(--memory-ink);z-index:2147483647;text-align:center;padding-top:42vh;font-size:22px;font-weight:600;border-radius:14px}
       .pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 12px}.pair label{min-width:0}
       #config{padding-bottom:16px}#config button{margin:6px 6px 0 0}
+      #link label,#filesTitle{margin:0 0 6px;font-weight:600}#link{margin-bottom:26px}#link>div{display:flex;gap:8px}#link input{margin:0;min-width:0}#pull{flex:none}
+      article.skill{background:none;border:1px solid var(--line);padding:12px 16px}article.skill label{display:flex;gap:10px;align-items:baseline;margin:0;font-weight:600}
+      article.skill p{margin:2px 0 4px 24px}article.skill details{margin-left:24px;font-size:13px;color:var(--sub)}summary{cursor:pointer}.warn{color:var(--bad)}
+      article.skill pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;margin:8px 0 0;padding:12px;border-radius:8px;background:var(--off);font:12px/1.6 var(--mono)}
       #summary{overflow-wrap:anywhere;font-size:13.5px;color:var(--sub);margin-bottom:6px}#hint{margin:0 0 6px}
       [hidden]{display:none!important}
     </style>
-    <button id="open">↑ 导入文件</button><div hidden id="veil">松开，让 AI 从里面提取记忆</div>
+    <button id="open">↑ 导入</button><div hidden id="veil">松开，让 AI 从里面提取记忆</div>
     <dialog aria-labelledby="title">
-      <header><h2 id="title">导入文件</h2><button id="settings">设置</button><button id="close" aria-label="关闭">✕</button></header>
+      <header><h2 id="title">导入</h2><button id="settings">设置</button><button id="close" aria-label="关闭">✕</button></header>
       <section>
+        <form id="link"><label for="url">从网址收技能</label>
+          <div><input id="url" autocomplete="off" spellcheck="false" placeholder="粘贴 GitHub 仓库或技能文件夹的网址"><button id="pull" class="primary">拉取</button></div></form>
+        <div id="filesTitle">从文件里提取记忆</div>
         <div id="config" hidden>
           <label>用哪个 AI<select id="agent"></select></label>
           <label>模型<select id="model"></select></label>
@@ -67,6 +74,7 @@
         <input type="file" webkitdirectory multiple hidden id="directory">
         <details id="sources" hidden><summary id="count"></summary><p id="names"></p></details>
         <div role="status" id="status"></div>
+        <label id="place" hidden>存到<select id="target"></select></label>
         <div id="drafts"></div>
       </section>
       <footer><button id="reset" hidden>清空</button><button id="run" class="primary">开始分析</button><button id="save" class="primary" hidden>保存到记忆</button></footer>
@@ -74,7 +82,7 @@
   const dialog=$('dialog'), agent=$('#agent'), auto=$('#auto'), config=$('#config');
   const names={codex:'Codex',pi:'Pi Coding Agent',grok:'Grok Build',claude:'Claude Code'};
   const key='td-intake-agent';
-  let files=[], omitted=0, busy=false, ready=false, saved=localStorage.getItem(key), undoToken='';
+  let repo=null, pulling=null, files=[], omitted=0, busy=false, ready=false, saved=localStorage.getItem(key), undoToken='';
   const status=(msg,error=false)=>{
     $('#status').textContent=msg;
     $('#status').className=error?'error':'';
@@ -89,6 +97,7 @@
   const defaults={model:'',effort:'',timeout:180,limit:10,detail:'balanced'};
   const labels={low:'低',medium:'中',high:'高',xhigh:'超高',max:'最大',ultra:'极高',persistent:'持续'};
   const profileKey=()=>key+'-options-'+agent.value;
+  const target=$('#target');
   const model=$('#model'), custom=$('#custom'), effort=$('#effort');
   const fallback={models:{},efforts:['low','medium','high']};
   let catalog=fallback, sequence=0;
@@ -147,21 +156,34 @@
   function sync(){
     const opts=values();
     $('#settings').textContent=config.hidden?'设置':'收起';
-    $('#summary').hidden=!config.hidden;
     $('#summary').textContent=[names[agent.value],opts.model||'默认模型',opts.effort?'思考 '+opts.effort:'默认思考等级',$('#detail').selectedOptions[0]?.text,opts.limit+' 条以内',opts.timeout/60+' 分钟'].join(' · ');
     const reviewed=!!$('#drafts').childElementCount;
     $('#privacy').textContent='文字会交给 '+(names[agent.value]||'所选 AI')+' 处理，可能发送到云端，请不要导入敏感资料。你确认后才会保存，原文件不会留下。';
-    $('#reset').hidden=!files.length;
-    $('#run').hidden=!!undoToken;
+    // 一次只做一件事：拉取到技能后收起文件部分，选了文件后收起网址部分。
+    const fromLink=!!repo||!!pulling;
+    $('#link').hidden=!!repo||!!files.length||!!undoToken;
+    $('#summary').hidden=!config.hidden||fromLink;
+    $('#privacy').hidden=fromLink;
+    $('#filesTitle').hidden=fromLink||!!files.length;
+    $('#settings').hidden=fromLink;
+    config.style.display=fromLink?'none':'';
+    $('#reset').hidden=!files.length&&!repo;
+    $('#reset').textContent=repo?'换一个':'清空';
+    $('#place').hidden=!reviewed||!!repo||!target.options.length;
+    $('#run').hidden=!!undoToken||fromLink||!files.length;
     $('#run').textContent=reviewed?'重新分析':'开始分析';
     $('#run').disabled=!files.length||!agent.value;
     $('#save').hidden=!reviewed&&!undoToken;
-    $('#save').textContent=undoToken?'撤销归档':'保存到记忆';
-    $('#folder').hidden=$('#drop').hidden=reviewed||!!undoToken;
+    $('#save').textContent=undoToken?'撤销归档':repo?'收进技能':'保存到记忆';
+    $('#folder').hidden=$('#drop').hidden=reviewed||!!undoToken||fromLink;
     for(const el of root.querySelectorAll('dialog button,select,input,textarea')){
       if(el.id!=='run')el.disabled=busy;
     }
     if(busy)$('#run').disabled=true;
+    for(const box of root.querySelectorAll('[data-problem]'))box.disabled=true;
+    if(repo&&!busy)$('#save').disabled=!root.querySelector('article input:checked');
+    $('#pull').disabled=busy&&!pulling;
+    $('#pull').textContent=pulling?'停止':'拉取';
     $('#apply').disabled=busy||!agent.value;
     if(model.value==='*'&&!/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/.test(opts.model)){
       $('#run').disabled=$('#apply').disabled=true;
@@ -206,12 +228,36 @@
     if(filesIn.length)select(filesIn);
   }
   function clear(){
-    files=[];undoToken='';
+    files=[];undoToken='';repo=null;
     $('#sources').hidden=true;
     $('#names').textContent='';
     $('#drafts').replaceChildren();
     status('');sync();
   }
+  const escape=v=>{const p=document.createElement('p');p.textContent=v;return p.innerHTML.replace(/"/g,'&quot;')};
+  $('#link').onsubmit=async e=>{
+    e.preventDefault();
+    if(pulling)return pulling.abort();
+    const url=$('#url').value.trim();
+    if(busy||!url)return;
+    const job=pulling=new AbortController();
+    busy=true;status('正在拉取，通常需要几秒到一分钟…');sync();
+    try{
+      const res=await fetch('/api/intake/repo',{method:'POST',signal:job.signal,headers:{'Content-Type':'application/json','X-TapeData':'intake'},body:JSON.stringify({url})});
+      const data=await res.json();
+      if(!res.ok)throw Error(data.error);
+      repo=data;
+      const fresh=data.skills.filter(s=>!s.problem).length;
+      status(data.url.replace('https://','')+' 里有 '+data.skills.length+' 个技能'+(fresh<data.skills.length?'，'+fresh+' 个可以收进来':'')+'。\n技能会指挥 AI 做事，来源不熟的请先看一眼原文。收进来后默认不给任何工具用。');
+      const only=data.skills.length===1;
+      $('#drafts').innerHTML=(fresh>1?'<button id="all" type="button">全选</button>':'')+data.skills.map(s=>`<article class="skill"><label><input type="checkbox" value="${escape(s.id)}" ${s.problem?'data-problem disabled':only?'checked':''}> ${escape(s.id)}</label>
+        <p>${escape(s.note)}</p>${s.problem?`<p class="warn">${escape(s.problem)}</p>`:''}
+        <details><summary>${s.files.length} 个文件${s.scripts.length?'，含 '+s.scripts.length+' 个脚本':''} · 看原文</summary>${s.files.length>1?`<small>${escape(s.files.slice(0,60).join('、'))}${s.files.length>60?' 等':''}</small>`:''}<pre>${escape(s.text)}</pre></details></article>`).join('');
+      for(const box of root.querySelectorAll('article.skill input'))box.onchange=sync;
+      if($('#all'))$('#all').onclick=()=>{for(const box of root.querySelectorAll('article.skill input:not([data-problem])'))box.checked=true;sync()};
+    }catch(err){err.name==='AbortError'?status(''):status(err.message,true)}
+    finally{busy=false;pulling=null;sync()}
+  };
   const supported=/\.(md|markdown|txt|csv|tsv|json|jsonl|ya?ml|log|srt|vtt|docx|pdf|zip)$/i;
   const ignored=name=>name.split('/').some(p=>p.startsWith('.')||['__MACOSX','node_modules','secrets'].includes(p));
   function add(batch,file,name){
@@ -280,9 +326,11 @@
       showSources(sources,skipped+omitted,'已分析');
       drafts.replaceChildren();
       status((items.length?'请选择需要保留的记忆，可直接修改。':'没有找到适合长期保留的内容。')+' '+note);
+      target.replaceChildren();
+      if(main?.folders?.length)for(const name of ['',...main.folders])target.add(new Option(name||'通用记忆',name));
       for(const item of items){
         const card=document.createElement('article');
-        card.innerHTML=`<label><input type="checkbox" checked> 保存到 memory/</label>
+        card.innerHTML=`<label><input type="checkbox" checked> 保存这一条</label>
           <label>文件名（无需 .md）<input name="name" maxlength="80"></label>
           <label>简介<input name="description"></label><label>正文<textarea name="content"></textarea></label>`;
         for(const input of card.querySelectorAll('[name]'))input.value=item[input.name];
@@ -300,8 +348,15 @@
         if(!res.ok)throw Error((await res.json()).error);
         clear();status('已撤销归档。');return;
       }
+      if(repo){
+        const ids=Array.from(root.querySelectorAll('article.skill input:checked'),i=>i.value);
+        const data=await request('repo-save',{token:repo.token,ids});
+        clear();$('#url').value='';dialog.close();
+        await main.onArchived(data,'已收进 '+ids.length+' 个技能，点亮圆点后工具才会用');
+        return;
+      }
       const items=Array.from(root.querySelectorAll('article')).filter(c=>c.querySelector('input').checked)
-        .map(c=>Object.fromEntries(Array.from(c.querySelectorAll('[name]'),i=>[i.name,i.value])));
+        .map(c=>Object.fromEntries(Array.from(c.querySelectorAll('[name]'),i=>[i.name,i.value]))).map(i=>({...i,folder:target.value}));
       const data=await request('save',{items});
       clear();
       if(main){
@@ -325,6 +380,12 @@
   agent.onchange=()=>{auto.checked=!saved||saved===agent.value+':auto';loadProfile()};
   $('#close').onclick=()=>dialog.close();
   dialog.oncancel=e=>{if(busy)e.preventDefault()};
+  // 弹窗里任何位置粘贴网址都行，不用先点输入框。
+  dialog.onpaste=e=>{
+    const text=e.clipboardData.getData('text').trim();
+    if(busy||$('#link').hidden||/^(input|textarea)$/i.test(root.activeElement?.tagName)||!/^https:\/\/\S+$/.test(text))return;
+    e.preventDefault();$('#url').value=text;$('#url').focus();
+  };
   dialog.onkeydown=e=>e.stopPropagation();
   $('#reset').onclick=clear;
   $('#run').onclick=run;

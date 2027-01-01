@@ -319,10 +319,10 @@ def analyze(body, check_secrets, gone=lambda: False):
         raise ValueError("Agent 未返回有效归档建议，请重试或切换 Agent")
 
 
-def run(command, folder, prompt, timeout, gone):
-    """运行 Agent。页面关掉或点了停止时一并结束，不在后台继续消耗额度。"""
+def run(command, folder, prompt, timeout, gone, env=None):
+    """运行 Agent 或 Git。页面关掉或点了停止时一并结束，不在后台继续消耗额度。"""
     process = subprocess.Popen(command, cwd=folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                               stderr=subprocess.DEVNULL, start_new_session=True)
+                               stderr=subprocess.DEVNULL, start_new_session=True, env={**os.environ, **(env or {})})
     data, deadline = prompt.encode(), time.monotonic() + timeout
     try:
         while True:
@@ -334,7 +334,7 @@ def run(command, folder, prompt, timeout, gone):
             if gone():
                 raise ValueError("已停止")
             if time.monotonic() > deadline:
-                raise ValueError(f"等了 {timeout} 秒还没有结果，请减少内容或换一个 AI")
+                raise ValueError(f"等了 {timeout} 秒还没有结果，" + ("请检查网络后再试" if env else "请减少内容或换一个 AI"))
     finally:
         if process.poll() is None:
             try:

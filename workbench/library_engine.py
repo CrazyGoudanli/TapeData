@@ -353,7 +353,8 @@ BLOCK_START, BLOCK_END = "<!-- TAPEDATA:START -->", "<!-- TAPEDATA:END -->"
 BLOCK_RE = re.compile(re.escape(BLOCK_START) + r"(.*?)" + re.escape(BLOCK_END), re.S)
 FULL_RE = re.compile(r"^<!-- tapedata: (.+?) -->$", re.M)
 INDEX_MARK = "<!-- tapedata-index -->"
-INDEX_RE = re.compile(r"^- .*`[^`\n]*?((?:memory|rules)/[^`\n]+\.md)`$", re.M)
+PROJECT_DOC = "说明.md"
+INDEX_RE = re.compile(r"^- .*`[^`\n]*?(projects/[^/`\n]+/" + re.escape(PROJECT_DOC) + r"|(?:memory|rules)/[^`\n]+\.md)`$", re.M)
 FRONT_RE = re.compile(r"\A---\n(.*?)\n---\n+", re.S)
 
 
@@ -375,8 +376,16 @@ def with_front_matter(text: str, key: str, value: Optional[str]) -> str:
     return ("---\n" + "\n".join(lines) + "\n---\n\n" if lines else "") + body
 
 
+def project_doc(rel: str) -> str:
+    """项目记忆以文件夹为单位接入，返回代表整个文件夹的说明文件；其他内容返回空。"""
+    parts = rel.split("/")
+    return f"projects/{parts[1]}/{PROJECT_DOC}" if parts[0] == "projects" and len(parts) == 3 else ""
+
+
 def is_always(rel_path: str, text: str) -> bool:
-    """每次都带，还是用到再读。rules/ 里的旧文件默认每次都带。"""
+    """每次都带，还是用到再读。rules/ 里的旧文件默认每次都带，项目记忆只能用到再读。"""
+    if project_doc(rel_path):
+        return False
     return front_matter(text)[0].get("load", "always" if rel_path.startswith("rules/") else "") == "always"
 
 
@@ -406,7 +415,7 @@ def used_memories(agent: Dict[str, Any]) -> List[str]:
 
 
 def render_block(rels: List[str], root: Path) -> str:
-    full, index = [], []
+    full, index, projects = [], [], []
     for rel in sorted(set(rels)):
         path = root / rel
         if not path.is_file():
@@ -423,17 +432,24 @@ def render_block(rels: List[str], root: Path) -> str:
         lines = [line.strip() for line in body.splitlines() if line.strip()]
         title = next((line.lstrip("# ") for line in lines if line.startswith("# ")), path.stem)
         note = next((line.lstrip("> ") for line in lines if line.startswith(">")), "").replace("`", "")
-        index.append(f"- {title}：{note} `{short_path(path)}`")
-    if not full and not index:
+        if project_doc(rel):
+            projects.append(f"- {path.parent.name}：{note} `{short_path(path)}`")
+        else:
+            index.append(f"- {title}：{note} `{short_path(path)}`")
+    if not full and not index and not projects:
         return ""
     parts = full + [INDEX_MARK]
     if index:
         parts.append("我的个人资料。任务与某一项相关时先读原文，不要猜：\n" + "\n".join(index))
+    if projects:
+        parts.append("做下面这几类项目时，先读对应的说明，再列出同一文件夹里的其他文件，用得上的也读（开头写着什么时候该读）。"
+                     "无关的任务不用读：\n" + "\n".join(projects))
     parts.append(
         f"发现值得长期保留的偏好、方法或经验时，写一份草稿到 `{short_path(root / 'inbox')}/`，并告诉我一声，我会在工作台确认。"
         "每个主题一个 .md 文件，格式：\n"
         "```\n---\ntitle: 主题\nnote: 什么情况下应该读它\nfrom: 你的名称\n---\n正文\n```\n"
         "补充已有内容时，加一行 `update: memory/文件名.md`，正文只写新增部分。"
+        + ("只对上面某一类项目有用的，加一行 `project: 文件夹名`。" if projects else "") +
         "不写密钥、单个项目的细节和临时任务。除此之外，未经我同意不要修改个人库。"
     )
     return "\n\n".join(parts)
@@ -471,7 +487,7 @@ def set_memory(conn: sqlite3.Connection, rel: str, agent: Dict[str, Any], enable
 
 def refresh_memories(conn: sqlite3.Connection, root: Optional[Path] = None) -> None:
     """让已接入的工具跟上个人库的最新内容，例如从其他电脑拉取更新之后。"""
-    if not ((root or LIBRARY) / "memory").is_dir():
+    if not any(((root or LIBRARY) / name).is_dir() for name in ("memory", "rules", "projects")):
         return  # 个人库暂时不在原处时，不要清空工具里的内容。
     for agent in agent_definitions():
         if agent["detect"]:
@@ -1270,12 +1286,13 @@ def build_library_state(
         if doc["category"] not in ("rule", "memory"):
             continue
         rel = doc["rel_path"]
+        key = project_doc(rel) or rel
         asset_states[rel] = {"kind": "memory", "agents": [
             {
                 "agent_id": ag["id"], "name": ag["name"], "short": ag["short"],
-                "mounted": rel in using[ag["id"]], "in_sync": True,
-                "status": "已生效" if rel in using[ag["id"]] else "未挂载",
-                "path": str(memory_target(ag)), "owned": rel in using[ag["id"]],
+                "mounted": key in using[ag["id"]], "in_sync": True,
+                "status": "已生效" if key in using[ag["id"]] else "未挂载",
+                "path": str(memory_target(ag)), "owned": key in using[ag["id"]],
             }
             for ag in installed_agents
         ]}

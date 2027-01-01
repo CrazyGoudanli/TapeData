@@ -28,6 +28,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import library_engine
 import intake
+import repo_skills
 
 WORKBENCH_DIR = Path(__file__).resolve().parent
 PROGRAM_ROOT = WORKBENCH_DIR.parent
@@ -162,7 +163,7 @@ def reference_index(files, overrides=None):
     pattern = (
         r'(?:\[@[^\]\n]+)?\]\(\s*(?:<([^>\n]+)>|([^\s)]+))(?:\s+"[^"]*")?\s*\)'
         r'|`([^`\n]+)`|\[\[([^\]\n]+)\]\]'
-        r'|(?<![a-zA-Z0-9_./-])((?:~/TapeData/(?:library/)?|(?:\.\.?/)*)?(?:memory|rules|skills|mcp)/[^\s`<>\[\]，。；、()（）]+?\.md)(?![a-zA-Z0-9_.-])'
+        r'|(?<![a-zA-Z0-9_./-])((?:~/TapeData/(?:library/)?|(?:\.\.?/)*)?(?:memory|rules|projects|skills|mcp)/[^\s`<>\[\]，。；、()（）]+?\.md)(?![a-zA-Z0-9_.-])'
         r'|(?<![a-zA-Z0-9_./-])((?i:skill|mcp):[\w.-]+)'
     )
     # 唯一的技能标识（如 tapedata-sync）也可以出现在普通文字里。
@@ -252,11 +253,12 @@ def collect_personal_files() -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]
     skills: List[Dict[str, Any]] = []
 
     # 个人 MCP 只保存说明文档，不读取或执行客户端配置。
-    for folder_name in ("rules", "memory", "mcp"):
+    for folder_name in ("rules", "memory", "projects", "mcp"):
         folder = LIBRARY / folder_name
         if not folder.exists():
             continue
-        for path in sorted(folder.rglob("*.md")):
+        # 项目记忆只有一层文件夹。
+        for path in sorted(folder.glob("*/*.md") if folder_name == "projects" else folder.rglob("*.md")):
             if not path.is_file() or path.resolve() != path or any(x.startswith(".") for x in path.relative_to(LIBRARY).parts):
                 continue
             rel = path.relative_to(LIBRARY).as_posix()
@@ -481,6 +483,7 @@ def safe_repo_path(rel_path: str) -> Path:
     canonical = candidate.relative_to(LIBRARY).as_posix()
     parts = canonical.split("/")
     document = parts[0] in ("memory", "rules", "mcp") and candidate.suffix == ".md"
+    document = document or (len(parts) == 3 and parts[0] == "projects" and candidate.suffix == ".md")
     skill = (len(parts) == 3 and parts[0] == "skills" and not parts[1].startswith("_")
              and parts[2] == "SKILL.md")
     if (canonical != rel_path or "\\" in rel_path or any(p.startswith(".") for p in parts)
@@ -500,40 +503,62 @@ def normalized(raw):
     return raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
 
 
+def project_folders() -> List[Dict[str, Any]]:
+    root = LIBRARY / "projects"
+    return [{"name": p.name, "ready": (p / library_engine.PROJECT_DOC).is_file()}
+            for p in sorted(root.iterdir() if root.is_dir() else [])
+            if p.is_dir() and not p.is_symlink() and not p.name.startswith(".")]
+
+
+def valid_name(name: str) -> str:
+    if not re.fullmatch(r"[\w][\w. -]{0,79}", name) or name.endswith((".", " ")):
+        raise ValueError("请填写名称，仅使用中文、字母、数字、空格、点、下划线或短横线。")
+    return name
+
+
+def memory_folder(folder: Any) -> str:
+    """记忆存放的目录。folder 为空是通用记忆，否则是已有的项目文件夹。"""
+    if not folder:
+        return "memory"
+    if not any(p["name"] == folder and p["ready"] for p in project_folders()):
+        raise ValueError(f"找不到项目文件夹「{folder}」，请刷新后再试。")
+    return f"projects/{folder}"
+
+
 def creation_plan(body):
     """从待保存的 Markdown 推导引用。新建只写当前文档，不改动引用双方的其他文件。"""
     kind = body.get("kind")
     name = str(body.get("name", "")).strip().removesuffix(".md")
     description = str(body.get("description", "")).strip()
     content = str(body.get("content", "")).strip()
-    folders = {"memory": "memory", "rule": "rules", "skill": "skills", "mcp": "mcp"}
+    folders = {"memory": "memory", "rule": "rules", "skill": "skills", "mcp": "mcp", "project": "projects"}
     if body.get("readers") or body.get("uses"):
         raise ValueError("新建方式已更新，请先复制草稿，刷新后在正文中用 @ 引用。")
     if not isinstance(kind, str) or kind not in folders:
         raise ValueError("请选择文件类型。")
-    if not re.fullmatch(r"[\w][\w. -]{0,79}", name) or name.endswith((".", " ")):
-        raise ValueError("请填写名称，仅使用中文、字母、数字、空格、点、下划线或短横线。")
-    if not content or not description or "\n" in description or "\r" in description:
+    valid_name(name)
+    if (not content and kind != "project") or not description or "\n" in description or "\r" in description:
         raise ValueError("请填写一行简介和正文。")
     if kind == "skill" and not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", name):
         raise ValueError("技能名称请使用小写英文或数字，单词间用短横线。")
-    rel = f"{folders[kind]}/{name}" + ("/SKILL.md" if kind == "skill" else ".md")
+    home = memory_folder(body.get("folder")) if kind == "memory" else folders[kind]
+    rel = f"{home}/{name}" + {"skill": "/SKILL.md", "project": "/" + library_engine.PROJECT_DOC}.get(kind, ".md")
     if safe_repo_path(rel).exists():
         raise ValueError("文件已存在，请修改名称或编辑已有文件。")
 
     text = f"# {name}\n\n> {description}\n\n"
     if kind == "skill":
         text = f"---\nname: {name}\ndescription: {json.dumps(description, ensure_ascii=False)}\n---\n\n" + text
-    if body.get("always") and kind == "memory":
+    if body.get("always") and home == "memory":
         text = "---\nload: always\n---\n\n" + text
-    text += content + "\n"
+    text = (text + content).rstrip() + "\n"
     warning = check_secrets(text)
     if warning:
         raise ValueError(warning)
 
     docs, skills = collect_personal_files()
     files = docs + skills
-    files.append({"rel_path": rel, "category": kind, "name": name if kind == "skill" else name + ".md"})
+    files.append({"rel_path": rel, "category": document_category(rel), "name": name if kind == "skill" else name + ".md"})
     links, missing = reference_index(files, {rel: text})
     result = {
         "rel_path": rel,
@@ -542,7 +567,7 @@ def creation_plan(body):
         "missing": [m for m in missing if m["from"] == rel],
     }
     result["version"] = sha256_text(json.dumps(result, sort_keys=True))
-    return result, [(rel, None, text.encode(), extract_latest_item(content))]
+    return result, [(rel, None, text.encode(), extract_latest_item(content or description))]
 
 
 def record_write(conn, rel, path, raw, action, summary):
@@ -694,6 +719,8 @@ def set_mounts(rel: str, agent_ids: List[str], enable: bool) -> List[str]:
     src_path = safe_repo_path(rel)
     if not src_path.is_file():
         raise ValueError(f"文件不存在：{rel}")
+    if library_engine.project_doc(rel) not in ("", rel):
+        raise ValueError("项目记忆按文件夹开关，请在文件夹上操作。")
     cat = document_category(rel)
     amap = library_engine.agent_map()
     agents = []
@@ -763,18 +790,21 @@ def trash_asset(rel: str) -> Dict[str, Any]:
     used_by = mounted_agents(rel)
     if used_by:
         set_mounts(rel, used_by, False)
-    source = path.parent if document_category(rel) == "skill" else path
+    whole = library_engine.project_doc(rel) == rel
+    source = path.parent if whole or document_category(rel) == "skill" else path
+    rels = [p.relative_to(LIBRARY).as_posix() for p in sorted(source.glob("*.md"))] if whole else [rel]
     holder = TRASH_DIR / f"{datetime.now():%Y%m%d-%H%M%S}-{secrets.token_hex(3)}"
     holder.mkdir(parents=True)
     kept = holder / source.name
     shutil.move(str(source), str(kept))
     conn = get_db()
     try:
-        record_write(conn, rel, path, None, "删除", "移入回收站")
+        for each in rels:
+            record_write(conn, each, LIBRARY / each, None, "删除", "移入回收站")
         conn.commit()
     finally:
         conn.close()
-    return {"rel": rel, "source": source, "kept": kept, "agents": used_by}
+    return {"rel": rel, "source": source, "kept": kept, "agents": used_by, "rels": rels}
 
 
 def restore_trash(item: Dict[str, Any]) -> None:
@@ -783,10 +813,11 @@ def restore_trash(item: Dict[str, Any]) -> None:
     item["source"].parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(item["kept"]), str(item["source"]))
     remove_empty_dirs([item["kept"].parent])
-    path = safe_repo_path(item["rel"])
     conn = get_db()
     try:
-        record_write(conn, item["rel"], path, path.read_bytes(), "撤销", "恢复已删除的内容")
+        for rel in item["rels"]:
+            path = safe_repo_path(rel)
+            record_write(conn, rel, path, path.read_bytes(), "撤销", "恢复已删除的内容")
         conn.commit()
     finally:
         conn.close()
@@ -794,10 +825,125 @@ def restore_trash(item: Dict[str, Any]) -> None:
         set_mounts(item["rel"], item["agents"], True)
 
 
+def relink(files, moves: Dict[str, str]) -> Dict[str, str]:
+    """算出移动后仍能点开的引用，返回需要改写的正文。只动引用里的路径。"""
+    edits: Dict[str, List[Tuple[int, int, str, str]]] = {}
+    for link in reference_index(files)[0]:
+        src, dst = link["from"], link["to"]
+        if src not in moves and dst not in moves:
+            continue
+        new_dst = moves.get(dst, dst)
+        for row, col, raw in link["mentions"]:
+            whole = re.search(r"\]\(\s*<?([^>]+?)>?(?:\s+\"[^\"]*\")?\s*\)$", raw) if raw.startswith("[@") else None
+            path = (whole[1] if whole else raw).split("#")[0].split("|")[0]
+            plain = urllib.parse.unquote(path).strip()
+            if plain.endswith(dst) and plain[:-len(dst)] in ("", "~/TapeData/", "~/TapeData/library/", str(LIBRARY) + "/"):
+                fresh = plain[:-len(dst)] + new_dst
+            elif posixpath.normpath(posixpath.join(posixpath.dirname(src), plain)) in (dst, posixpath.dirname(dst)):
+                target = new_dst if plain.endswith(".md") else posixpath.dirname(new_dst)
+                fresh = posixpath.relpath(target, posixpath.dirname(moves.get(src, src)))
+            else:
+                continue  # 按名称引用，与位置无关
+            if fresh != plain:
+                edits.setdefault(src, []).append((row, col + (whole.start(1) if whole else 0), path, fresh))
+    result = {}
+    for src, items in edits.items():
+        lines = (LIBRARY / src).read_bytes().decode("utf-8").split("\n")
+        for row, col, old, fresh in sorted(items, reverse=True):
+            line = lines[row]
+            before = line[col - 1:col]
+            if before == "(" and re.search(r"[\s()]", fresh):
+                fresh = f"<{fresh}>"
+            elif before not in ("(", "<", "`", "[") and " " in fresh:
+                fresh = f"`{fresh}`"
+            lines[row] = line[:col] + fresh + line[col + len(old):]
+        result[src] = "\n".join(lines)
+    return result
+
+
+def rebind(moves: Dict[str, str], action: str, summary: str, before: Optional[Dict[str, List[str]]] = None):
+    """文件换位置后，让改动记录和各工具跟上。返回各工具原先在用的内容，撤销时传回来。"""
+    kept: Dict[str, List[str]] = {}
+    conn = get_db()
+    try:
+        for old, new in moves.items():
+            conn.execute("UPDATE OR REPLACE file_snapshots SET rel_path=? WHERE rel_path=?", (new, old))
+            conn.execute("UPDATE activity_logs SET target=? WHERE target=?", (new, old))
+        conn.execute("INSERT INTO activity_logs (created_at,target,category,action,summary) VALUES (?,?,?,?,?)",
+                     (now_str(), next(iter(moves.values())), "memory", action, summary[:300]))
+        for agent in library_engine.agent_definitions():
+            if not agent["detect"]:
+                continue
+            rels = library_engine.used_memories(agent)
+            kept[agent["id"]] = [r for r in rels if r in moves]
+            if before is not None:
+                fresh = before.get(agent["id"], [])
+            else:
+                # 移进文件夹后由文件夹控制；移出来时，原来用文件夹的工具继续能用。
+                fresh = [new for old, new in moves.items()
+                         if (old in rels or library_engine.project_doc(old) in rels)
+                         and library_engine.project_doc(new) in ("", new)]
+            after = [r for r in rels if r not in moves] + fresh
+            if set(after) != set(rels):
+                library_engine.write_memories(conn, agent, after, LIBRARY, summary)
+        library_engine.refresh_memories(conn, LIBRARY)
+        conn.commit()
+    finally:
+        conn.close()
+    return kept
+
+
+def move_assets(moves: Dict[str, str], source: Path, target: Path, label: str) -> Dict[str, Any]:
+    """移动文件或给文件夹改名，并修正所有引用。调用方持有工作台写锁。"""
+    if target.exists() and not target.samefile(source):
+        raise ValueError(f"那里已经有同名的「{target.stem}」了，请先改名。")
+    docs, skills = collect_personal_files()
+    texts = relink(docs + skills, moves)
+    head = f"{source.relative_to(LIBRARY).as_posix()}/{library_engine.PROJECT_DOC}"
+    if head in moves:
+        text = texts.get(head) or (LIBRARY / head).read_bytes().decode("utf-8")
+        texts[head] = re.sub(r"^# " + re.escape(source.name) + r"[ \t]*(?=\r?$)", lambda _: "# " + target.name, text, count=1, flags=re.M)
+    changes = []
+    for rel, text in texts.items():
+        before = (LIBRARY / rel).read_bytes()
+        if text.encode() != before:
+            changes.append((rel, before, text.encode(), label))
+    change = dict(label=label, **apply_batch(changes))
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        source.rename(target)
+    except OSError:
+        restore_change(change)
+        raise
+    change["moved"] = {"moves": moves, "source": source, "target": target, "agents": rebind(moves, "移动", label)}
+    return change
+
+
+def undo_move(change: Dict[str, Any]) -> None:
+    moved = change["moved"]
+    if not moved["target"].exists() or (moved["source"].exists() and not moved["source"].samefile(moved["target"])):
+        raise ValueError("内容已经又被移动过，无法撤销。")
+    for rel, _, expected, _ in change["records"]:
+        path = LIBRARY / moved["moves"].get(rel, rel)
+        if not path.is_file() or hashlib.sha256(path.read_bytes()).digest() != expected:
+            raise ValueError(f"{rel} 已有其他变动，未撤销。")
+    moved["source"].parent.mkdir(parents=True, exist_ok=True)
+    moved["target"].rename(moved["source"])
+    # 期间新加进文件夹的内容也要跟着回去。
+    back = {new: old for old, new in moved["moves"].items()}
+    if moved["source"].is_dir():
+        old_root, new_root = (p.relative_to(LIBRARY).as_posix() for p in (moved["source"], moved["target"]))
+        for path in moved["source"].glob("*.md"):
+            back.setdefault(f"{new_root}/{path.name}", f"{old_root}/{path.name}")
+    rebind(back, "撤销", change["label"], moved["agents"])
+    restore_change(change)
+
+
 def list_inbox() -> List[Dict[str, Any]]:
     """AI 投来的草稿。只读取收件箱里的普通 Markdown 文件，确认前不影响任何正式内容。"""
     items = []
     folder = LIBRARY / "inbox"
+    folders = {p["name"] for p in project_folders() if p["ready"]}
     for path in sorted(folder.glob("*.md")) if folder.is_dir() else []:
         if path.name.startswith(".") or path.is_symlink() or path.stat().st_size > 200_000:
             continue
@@ -809,6 +955,7 @@ def list_inbox() -> List[Dict[str, Any]]:
             "id": path.name, "sha256": hashlib.sha256(raw).hexdigest(), "action": action, "target": target,
             "kind": "skill" if meta.get("type") == "skill" else "memory",
             "title": meta.get("title") or path.stem, "note": meta.get("note", ""), "from": meta.get("from", ""),
+            "folder": meta.get("project", "") if meta.get("project") in folders else "",
             "always": meta.get("load") == "always", "content": content.strip(),
             "created_at": format_mtime(path.stat().st_mtime), "problem": "",
         }
@@ -846,7 +993,8 @@ def draft_changes(item: Dict[str, Any], body: Dict[str, Any]) -> List[Tuple[str,
     content = str(body.get("content", item["content"])).strip()
     if item["action"] == "new":
         return creation_plan({"kind": item["kind"], "name": body.get("title", item["title"]), "content": content,
-                              "description": body.get("note", item["note"]), "always": body.get("always", item["always"])})[1]
+                              "description": body.get("note", item["note"]), "always": body.get("always", item["always"]),
+                              "folder": body.get("folder", item["folder"])})[1]
     warning = check_secrets(content)
     if warning:
         raise ValueError(warning)
@@ -855,6 +1003,33 @@ def draft_changes(item: Dict[str, Any], body: Dict[str, Any]) -> List[Tuple[str,
     before = safe_repo_path(item["target"]).read_bytes()
     after = content if item["action"] == "replace" else normalized(before).rstrip() + "\n\n" + content
     return [(item["target"], before, (after + "\n").encode(), f"收下{item['from'] or ' AI '}的草稿：{item['title']}")]
+
+
+def add_repo_skills(fetched: Dict[str, Any], ids: List[str], remember) -> Dict[str, Any]:
+    """把选中的技能放进个人库，不接入任何工具。中途失败时全部收回。"""
+    root, done = Path(fetched["temp"].name).resolve(), []
+    for ident in ids:
+        if fetched["skills"][ident]["problem"] or (LIBRARY / "skills" / ident).exists():
+            raise ValueError(f"{ident}：{fetched['skills'][ident]['problem'] or '库里已有同名技能'}")
+    conn = get_db()
+    try:
+        with conn:
+            for ident in ids:
+                target = LIBRARY / "skills" / ident
+                done.append(target)
+                repo_skills.copy_to(root, fetched["skills"][ident], target)
+                path = target / "SKILL.md"
+                record_write(conn, f"skills/{ident}/SKILL.md", path, path.read_text(encoding="utf-8", errors="replace").encode(),
+                             "新增", "来自 " + fetched["url"])
+    except Exception:
+        for target in done:
+            shutil.rmtree(target, ignore_errors=True)
+        raise
+    finally:
+        conn.close()
+    rels = [f"skills/{ident}/SKILL.md" for ident in ids]
+    label = f"收进 {len(ids)} 个技能"
+    return {"ok": True, "rel_path": rels[0], "undo": {"token": remember({"label": label, "added": rels}), "label": label, "paths": rels}}
 
 
 class WorkbenchHandler(http.server.BaseHTTPRequestHandler):
@@ -995,7 +1170,8 @@ class WorkbenchHandler(http.server.BaseHTTPRequestHandler):
                     "docs": docs,
                     "skills": skills,
                     "inbox": list_inbox(),
-                    "folders": [name for name in ("rules", "memory", "skills", "mcp", "workbench")
+                    "projects": project_folders(),
+                    "folders": [name for name in ("rules", "memory", "projects", "skills", "mcp", "workbench")
                                 if (LIBRARY / name).is_dir()],
                     "entries": entries_compat,
                     "library": lib_state,
@@ -1102,7 +1278,7 @@ class WorkbenchHandler(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         try:
-            if self.path in ("/api/intake/analyze", "/api/intake/models"):
+            if self.path in ("/api/intake/analyze", "/api/intake/models", "/api/intake/repo"):
                 self._post()  # Never hold the library lock during inference.
             else:
                 with self.server.write_lock:
@@ -1154,6 +1330,29 @@ class WorkbenchHandler(http.server.BaseHTTPRequestHandler):
                 intake.BUSY.release()
             return
 
+        if path == "/api/intake/repo":
+            existing = {p.name for p in (LIBRARY / "skills").glob("*")}
+            # 说明文档里常有 Bearer YOUR_TOKEN 这类示例，只拦真正像密钥的内容。
+            check = lambda text: check_secrets(re.sub(r"Bearer\s+\S+", "", text)) and "里面有疑似密钥"
+            temp, url, found = repo_skills.fetch(body.get("url"), existing, parse_skill_frontmatter, check, self._gone)
+            token = secrets.token_urlsafe(16)
+            if self.server.fetched:
+                self.server.fetched["temp"].cleanup()
+            self.server.fetched = {"token": token, "temp": temp, "url": url, "skills": {s["id"]: s for s in found}}
+            self._send_json({"token": token, "url": url, "skills": [{k: s[k] for k in s if k != "folder"} for s in found]})
+            return
+
+        if path == "/api/intake/repo-save":
+            fetched, ids = self.server.fetched, body.get("ids")
+            if not fetched or fetched["token"] != body.get("token"):
+                raise ValueError("这次拉取已过期，请重新拉取。")
+            if not isinstance(ids, list) or not ids or any(i not in fetched["skills"] for i in ids):
+                raise ValueError("请选择要收进来的技能。")
+            self._send_json(add_repo_skills(fetched, list(dict.fromkeys(ids)), self._remember))
+            fetched["temp"].cleanup()
+            self.server.fetched = None
+            return
+
         if path == "/api/intake/save":
             items = body.get("items")
             if not isinstance(items, list) or not 1 <= len(items) <= 10:
@@ -1178,7 +1377,13 @@ class WorkbenchHandler(http.server.BaseHTTPRequestHandler):
             if not change:
                 self._send_json({"error": "此操作已撤销或已过期"}, 410)
                 return
-            if "trash" in change:
+            if "moved" in change:
+                undo_move(change)
+            elif "added" in change:
+                for rel in change["added"]:
+                    if safe_repo_path(rel).is_file():
+                        trash_asset(rel)
+            elif "trash" in change:
                 restore_trash(change["trash"])
             elif "records" in change:
                 restore_change(change)
@@ -1264,13 +1469,33 @@ class WorkbenchHandler(http.server.BaseHTTPRequestHandler):
         if path == "/api/memory/load":
             rel = str(body.get("rel_path", ""))
             target = safe_repo_path(rel)
-            if document_category(rel) not in ("rule", "memory") or not target.is_file():
-                raise ValueError("只有记忆可以设置读取方式。")
+            if document_category(rel) not in ("rule", "memory") or library_engine.project_doc(rel) or not target.is_file():
+                raise ValueError("只有通用记忆可以设置读取方式。")
             before = target.read_bytes()
             text, always = normalized(before), bool(body.get("always"))
             value = "always" if always else "on-demand" if rel.startswith("rules/") else None
             after = library_engine.with_front_matter(text, "load", value)
             self._save([(rel, before, after.encode(), "改为" + ("每次都带" if always else "用到再读"))], "修改读取方式")
+            return
+
+        if path in ("/api/project/rename", "/api/file/move"):
+            if path == "/api/project/rename":
+                old, new = str(body.get("folder", "")), valid_name(str(body.get("name", "")).strip())
+                source, target = LIBRARY / memory_folder(old or "?"), LIBRARY / "projects" / new
+                moves = {f"projects/{old}/{p.name}": f"projects/{new}/{p.name}" for p in sorted(source.glob("*.md"))}
+                rel, label = f"projects/{old}/{library_engine.PROJECT_DOC}", f"文件夹「{old}」改名为「{new}」"
+            else:
+                rel, folder = str(body.get("rel_path", "")), str(body.get("folder", ""))
+                source = safe_repo_path(rel)
+                if (document_category(rel) not in ("rule", "memory") or library_engine.project_doc(rel) == rel
+                        or not source.is_file()):
+                    raise ValueError("只有记忆可以移动。")
+                moves = {rel: f"{memory_folder(folder)}/{source.name}"}
+                target, label = safe_repo_path(moves[rel]), f"移到{'「' + folder + '」' if folder else '通用记忆'}"
+            if source == target:
+                raise ValueError("位置和名称都没有变化。")
+            token = self._remember(move_assets(moves, source, target, label))
+            self._send_json({"ok": True, "rel_path": moves[rel], "undo": {"token": token, "label": label, "paths": [moves[rel]]}})
             return
 
         if path == "/api/file/delete":
@@ -1501,6 +1726,7 @@ class ReusableTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
     def __init__(self, *args: Any, **kwargs: Any):
         self.write_lock = threading.RLock()
         self.changes: Dict[str, Dict[str, Any]] = {}
+        self.fetched: Optional[Dict[str, Any]] = None  # 最近一次拉取的技能，等用户挑选
         super().__init__(*args, **kwargs)
 
 
